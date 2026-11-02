@@ -1,0 +1,72 @@
+import release from '../release.mjs';
+
+export function createUnifiedComponents(ui) {
+  const { React, h, api, unwrap, Button, Icon } = ui;
+  const labels = { chat: '消息与回复', platforms: '平台设置', agents: 'Agent', knowledge: '知识库', tasks: '任务', imports: '聊天整理', reports: '数据', plan: '模型与 API', cooperation: '关于 LumaFlow', system: '设置' };
+  const platforms = { wechat: '微信', wecom: '企业微信', qq: 'QQ', whatsapp: 'WhatsApp' };
+  function SidebarBrand() {
+    return h('div', { className: 'lf-sidebar-brand' }, h('img', { src: new URL('../lumaflow-wordmark.svg', import.meta.url).href, alt: 'LumaFlow' }), h('span', null, '一个工作空间，连接每次对话 · ' + release.label));
+  }
+  function WorkspaceHeader({ section, runtime, onChat }) {
+    const state = !runtime?.ready ? '正在读取状态' : runtime.error ? '需要处理' : runtime.running ? runtime.pending ? '有回复待确认' : '正在运行' : '未启动';
+    return h('header', { className: 'lf-workspace-header' }, h('div', { className: 'lf-breadcrumb' }, h('span', null, '工作空间'), h('i', null, '/'), h('strong', null, labels[section] || '工作台')),
+      h('div', { className: 'lf-header-actions' }, h('span', { className: 'lf-runtime-chip ' + (runtime?.running ? 'running' : '') + (runtime?.error ? ' error' : '') }, h('i'), (platforms[runtime?.platform] || '微信') + ' · ' + state),
+        section !== 'chat' ? h(Button, { onClick: onChat }, runtime?.pending ? '查看待确认回复' : '返回消息') : null));
+  }
+  function PersistentPages({ section, runtimePage, children }) {
+    const pages = React.useRef(new Map());
+    if (section !== 'chat') pages.current.set(section, children);
+    return h('div', { className: 'lf-unified-pages' },
+      h('section', { className: 'lf-unified-page lf-runtime-page', hidden: section !== 'chat', 'aria-label': '消息与回复', key: 'chat' }, runtimePage),
+      [...pages.current].map(([name, content]) => h('section', { className: 'lf-unified-page ' + (name === 'plan' ? 'lf-model-page' : ''), hidden: section !== name, 'aria-label': labels[name] || name, key: name }, content)));
+  }
+  function ModelSettingsPanel() {
+    const [url, setURL] = React.useState(''), [error, setError] = React.useState(''), [loaded, setLoaded] = React.useState(false);
+    React.useEffect(() => {
+      let active = true;
+      api.localModelPage().then(unwrap).then(data => { if (active) setURL(data.url); }).catch(failure => { if (active) setError(failure.message); });
+      return () => { active = false; };
+    }, []);
+    return h('div', { className: 'lf-inline-model-settings' }, error ? h('p', { className: 'lf-error', role: 'alert' }, error) : null,
+      !loaded && !error ? h('div', { className: 'lf-inline-loading', role: 'status' }, '正在读取模型与 API 设置…') : null,
+      url ? h('iframe', { src: url, title: '模型与 API 设置', className: 'lf-model-iframe', onLoad: () => setLoaded(true), referrerPolicy: 'no-referrer' }) : null);
+  }
+  function ChatWelcome({ state }) {
+    return h('div', { className: 'lf-chat-welcome' },
+      h('div', { className: 'lf-chat-welcome-main' }, h('img', { src: new URL('../lumaflow-logo.svg', import.meta.url).href, alt: '', 'aria-hidden': true }),
+        h('span', { className: 'lf-eyebrow' }, 'LUMAFLOW / MESSAGES'),
+        h('h2', null, state.isRunning ? '正在等待新的会话消息' : '把对话与工作，放在一起'),
+        h('p', null, state.isRunning ? '识别到需要处理的新消息后，来信和回复草稿会显示在这里。' : '先确认平台和接待范围，再启动消息处理。来信、草稿与发送状态会在这里统一呈现。')),
+      h('div', { className: 'lf-chat-quick-actions' },
+        h('button', { type: 'button', onClick: () => api.openSettings(state.platform) }, h(Icon, { name: 'steps', size: 20 }), h('strong', null, '设置回复范围'), h('span', null, '选择接待对象与群聊规则')),
+        h('button', { type: 'button', onClick: () => api.openSettings('agents') }, h(Icon, { name: 'video', size: 20 }), h('strong', null, '准备 Agent'), h('span', null, '配置身份、表达与操作示教')),
+        h('button', { type: 'button', onClick: () => api.openKnowledgeManager() }, h(Icon, { name: 'book', size: 20 }), h('strong', null, '管理知识资料'), h('span', null, '查看产品与原始文件'))),
+      h('p', { className: 'lf-chat-mode-note' }, state.operationMode === 'assisted' ? '当前为人工辅助：收到消息后先生成草稿，确认后再发送。' : '当前为 Agent 模式：启动后按已保存的平台规则处理消息。'));
+  }
+  function SettingsPanel({ profile, updateState, onUpdate }) {
+    const [checking, setChecking] = React.useState(false), [notice, setNotice] = React.useState(''), [error, setError] = React.useState('');
+    async function check() {
+      setChecking(true); setError(''); setNotice('');
+      try { await onUpdate(); setNotice('当前安装版本为 ' + release.label + '。私有仓库的最新版本请在 GitHub 发布页核对。'); }
+      catch (failure) { setError(failure.message || '读取版本信息失败，请稍后重试。'); }
+      finally { setChecking(false); }
+    }
+    async function openReleases() {
+      setError('');
+      try { unwrap(await api.localOpenReleasePage()); }
+      catch (failure) { setError(failure.message || '无法打开发布页'); }
+    }
+    return h('section', { className: 'desktop-panel lf-settings-page' },
+      h('div', { className: 'settings-title desktop-settings-title' }, h('h2', null, '设置'), h('span', { className: 'lf-settings-version' }, release.label)),
+      h('article', { className: 'desktop-card lf-settings-card' }, h('div', { className: 'lf-settings-card-heading' }, h('h3', null, '账户信息'), h('span', null, '保存在此电脑')),
+        h('div', { className: 'lf-settings-identity' }, h('span', { className: 'lf-settings-avatar', 'aria-hidden': true }, (profile?.display_name || '本').slice(0, 1)),
+          h('div', null, h('strong', null, profile?.display_name || '本地用户'), h('p', null, '本机账户 · Agent、知识资料和会话记录保存在本机'))),
+        h('dl', { className: 'lf-settings-facts' }, h('div', null, h('dt', null, '账户名称'), h('dd', null, profile?.username || 'local-user')), h('div', null, h('dt', null, '模型连接'), h('dd', null, h(Button, { onClick: () => api.openLocalModelSettings() }, '管理模型与 API'))))),
+      h('article', { className: 'desktop-card lf-settings-card' }, h('div', { className: 'lf-settings-card-heading' }, h('h3', null, '版本更新'), h('span', null, 'GitHub Releases')),
+        h('div', { className: 'lf-settings-update' }, h('div', null, h('strong', null, '当前版本 ' + release.label), h('p', null, '版本号 ' + release.version + ' · Windows 桌面版'), h('p', { className: 'lf-settings-note' }, '从私有仓库发布页查看并下载更新，当前版本不会自动下载安装。')),
+          h('div', { className: 'lf-settings-actions' }, h(Button, { disabled: checking || updateState?.phase === 'checking', onClick: check }, checking ? '检查中…' : '检查更新'), h(Button, { primary: true, onClick: openReleases }, '查看发布版本')))),
+      notice ? h('p', { role: 'status', className: 'lf-notice' }, notice) : null,
+      error ? h('p', { role: 'alert', className: 'lf-error' }, error) : null);
+  }
+  return { SidebarBrand, WorkspaceHeader, PersistentPages, ModelSettingsPanel, ChatWelcome, SettingsPanel };
+}

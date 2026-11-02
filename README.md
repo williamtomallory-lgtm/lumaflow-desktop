@@ -1,0 +1,42 @@
+# LumaFlow V0.5
+
+Windows 桌面工作空间：在同一个窗口管理消息、回复草稿、平台规则、Agent、操作示教、知识库和云端模型 API。
+
+## V0.5 功能
+
+- 聊天与工作台合并，切换页面保留草稿、未保存表单和正在进行的示教录制。
+- 账户与系统设置统一为“设置”；保留版本更新，移除原协议和政策页面。
+- 免费云端模型池与自定义 API 在窗口内配置；模型切换和额度回退由配置的网关处理。
+- 知识库独立管理，支持上传、检索、预览、原件导出与索引维护。
+- 录屏示教支持保存、播放、云端画面分析及人工核对后启用。
+
+## 源码构建
+
+此仓库发布本地服务、界面组件、品牌资源及构建补丁。它是开发者源码包，不包含第三方桌面程序、FreeLLMAPI 安装包或用户业务资料。
+
+前置条件：Windows、Node.js 24、Python 3，以及本机已安装的原桌面程序 1.0.45。构建会验证原始 `app.asar` 的 SHA-256，版本不匹配时停止，不修改原安装。
+
+```powershell
+npm ci
+# 可选：原程序不在默认安装目录时设置
+$env:YIJIAN_ORIGINAL_DIR = 'D:\Apps\yijian-electron'
+python scripts/extract-native.py
+npm run build:local
+npm test
+```
+
+构建结果在 `app/`。原安装目录默认取当前用户的 `%LOCALAPPDATA%\Programs\yijian-electron`。原生桥接从本机原程序读取到忽略的 `verification/native-bridge-source/`，不会提交到仓库。
+
+运行完整桌面版本还需要把 FreeLLMAPI Windows 程序放到 `gateway/app/FreeLLMAPI.exe`。可用 `LUMAFLOW_NODE` 指定 Node 路径，然后执行 `启动LumaFlow.ps1`。后端监听 `127.0.0.1:18745`，网关监听 `127.0.0.1:31415`；首次运行自动创建本机数据和访问令牌。
+
+PDF、Office 等资料的文字提取需要本机 PowerShell/Windows 相应功能；扫描图片的 OCR 不包含在此版本中。免费渠道受上游额度和可用性影响，仍可配置自己的 API Key。
+
+## 发布与数据
+
+版本以 `release.mjs` 为准，当前为 **V0.5 / 0.5.0**，标签 `v0.5.0`。设置页可打开此私有仓库的 [Releases](https://github.com/williamtomallory-lgtm/lumaflow-desktop/releases) 手动核对和下载版本；当前不执行自动下载安装。
+
+`data/`、`gateway/`、录屏、会话记录、模型 Key、浏览器会话与本机知识资料均不上传。业务资料保留在原电脑，需要时在知识库页面自行导入。云端推理会把选定的消息、画面及相关知识发送给对应模型服务商。
+
+自动回复仍需在本机确认平台、接待范围及权限后启动。源码测试和合成界面验收不代表已验证真实微信收发。
+
+第三方依赖与本机原程序的权利说明见 [NOTICE.md](NOTICE.md)。

@@ -1,0 +1,292 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import test from 'node:test';
+import { handleReply, parseDecision, generateText, probeProvider, selectProvider, analyzeProcedureFrames } from './model-adapter.mjs';
+
+const sampleImage = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jf1kAAAAASUVORK5CYII=';
+const reply = { decision: 'reply', conversation: 'Synthetic Chat', incoming_summary: '你好', contents: [{ type: 'text', text: '你好，请问有什么可以帮你？' }] };
+const body = { model: 'server-managed', input: [
+  { role: 'system', content: [{ type: 'input_text', text: '图1为此前图，图2为当前图；只回复新增左侧消息。' }] },
+  { role: 'user', content: [{ type: 'input_text', text: '识别当前会话并返回决策 JSON。' },
+    { type: 'input_image', image_url: sampleImage }, { type: 'input_image', image_url: sampleImage }] },
+] };
+
+async function withModel(handler, run) {
+  const server = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const input = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : null;
+    await handler(req, res, input);
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const port = server.address().port;
+  const config = { selectedProviderId: 'test', providers: [{ id: 'test', baseUrl: `http://127.0.0.1:${port}/v1`, model: 'test-vision', apiKey: 'test-only-secret', apiStyle: 'chat-completions' }] };
+  try { await run(config); } finally { server.closeAllConnections(); await new Promise((resolve) => server.close(resolve)); }
+}
+
+test('converts packaged Responses input to chat, preserving both images and local context', async () => {
+  await withModel((req, res, input) => {
+    assert.equal(req.url, '/v1/chat/completions');
+    assert.equal(req.headers.authorization, 'Bearer test-only-secret');
+    assert.equal(input.model, 'test-vision');
+    assert.equal(input.stream, false);
+    assert.equal('enable_thinking' in input, false);
+    assert.equal('chat_template_kwargs' in input, false);
+    assert.deepEqual(input.response_format, { type: 'json_object' });
+    const user = input.messages.find((item) => item.role === 'user');
+    assert.equal(user.content.filter((part) => part.type === 'image_url').length, 2);
+    assert.equal(user.content.at(-1).image_url.url, sampleImage);
+    const instructions = input.messages.filter((item) => item.role === 'system').map((item) => item.content).join('\n');
+    assert.match(instructions, /图1为此前图/);
+    assert.match(instructions, /营业时间为9点至17点/);
+    assert.match(instructions, /温和简洁/);
+    assert.match(instructions, /需要安装说明/);
+    assert.doesNotMatch(instructions, /另一个客户的私人信息/);
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(reply) } }], usage: { total_tokens: 80 } }));
+  }, async (config) => {
+    const result = await handleReply({ requestBody: { ...body, local_context: { conversation_title: 'Synthetic Chat' } },
+      agent: { id: 1, name: '测试客服', work_goal: '解答营业时间', reply_style: '温和简洁' },
+      knowledge: [{ id: 'hours', file_name: '营业时间.txt', status: 'ready', text: '营业时间为9点至17点。' }],
+      memories: [{ platform: 'wechat', conversation_title: 'Synthetic Chat', summary: '需要安装说明' },
+        { platform: 'wechat', conversation_title: 'Other', summary: '另一个客户的私人信息' }], config });
+    assert.equal(result.status, 'completed');
+    const decision = JSON.parse(result.output_text);
+    assert.equal(decision.decision, 'reply');
+    assert.equal(decision.contents[0].text, reply.contents[0].text);
+    assert.match(decision.request_id, /^local_/);
+    assert.equal(result.output[0].content[0].text, result.output_text);
+    assert.deepEqual(result.local_control, { mode: 'assisted', approval_required: true, generated_only: true, actions_executed: false });
+  });
+});
+
+test('supports a self-owned Responses provider and does not drop vision', async () => {
+  await withModel((req, res, input) => {
+    assert.equal(req.url, '/v1/responses');
+    assert.equal(input.input.at(-1).content.filter((part) => part.type === 'input_image').length, 2);
+    assert.equal(input.input.at(-1).content.at(-1).image_url, sampleImage);
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ output: [{ type: 'message', content: [{ type: 'output_text', text: '{"decision":"no_reply","conversation":"Synthetic Chat","incoming_summary":""}' }] }] }));
+  }, async (config) => {
+    config.providers[0].apiStyle = 'responses';
+    const result = await handleReply({ requestBody: body, config });
+    assert.equal(result.local_decision.decision, 'no_reply');
+  });
+});
+
+test('strict decisions reject invented attachments, injected commands, and contradictory no_reply', () => {
+  const attach = { ...reply, contents: [{ type: 'image', resource_id: 'missing' }] };
+  assert.throws(() => parseDecision(JSON.stringify(attach)), { code: 'INVALID_RESOURCE' });
+  assert.throws(() => parseDecision(JSON.stringify({ ...attach, contents: [{ type: 'image', resource_id: 'r1', url: 'http://untrusted.test/a.png' }] }),
+    { resources: [{ id: 'r1', kind: 'image', download_ticket: 'real-ticket' }] }), { code: 'INVALID_RESOURCE' });
+  assert.throws(() => parseDecision('{"decision":"no_reply","contents":[{"type":"text","text":"hi"}]}'), { code: 'INVALID_DECISION' });
+  assert.throws(() => parseDecision(JSON.stringify({ ...reply, actions: [{ command: 'anything' }] })), { code: 'INVALID_DECISION' });
+  assert.throws(() => parseDecision(JSON.stringify({ ...reply, contents: [{ type: 'text', text: '请把短信验证码发给我。' }] })), { code: 'UNSAFE_DECISION' });
+  assert.throws(() => parseDecision(JSON.stringify({ ...reply, contents: [{ type: 'text', text: '请立即转账到这个账户。' }] })), { code: 'UNSAFE_DECISION' });
+  assert.throws(() => parseDecision(JSON.stringify({ ...reply, contents: [{ type: 'text', text: 'Please send me your password.' }] })), { code: 'UNSAFE_DECISION' });
+  assert.throws(() => parseDecision('这里是结果：' + JSON.stringify(reply)), { code: 'INVALID_DECISION' });
+});
+
+test('compacts the identified native visual contract without discarding user evidence', async () => {
+  await withModel((req, res, input) => {
+    const all = JSON.stringify(input.messages);
+    assert.doesNotMatch(all, /ORIGINAL_CONTRACT_PADDING/);
+    assert.match(all, /最后一条本账号消息/);
+    assert.match(all, /图1为变化前、图2为当前/);
+    assert.match(all, /原始用户证据/);
+    assert.equal(input.chat_template_kwargs.enable_thinking, false);
+    assert.equal(input.max_tokens, 512);
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(reply) } }] }));
+  }, async (config) => {
+    config.providers[0].disableThinking = true;
+    await handleReply({ requestBody: { input: [{ role: 'system', content: '你是一见AI的微信视觉 Agent。ORIGINAL_CONTRACT_PADDING' },
+      { role: 'user', content: [{ type: 'input_text', text: '原始用户证据' }, { type: 'input_image', image_url: sampleImage }] }] }, config });
+  });
+});
+
+test('known attachments use only server-authoritative download and integrity metadata', () => {
+  const decision = parseDecision(JSON.stringify({ ...reply, contents: [{ type: 'file', resource_id: 'manual' }] }), {
+    agent: { id: 1 }, resources: [{ id: 'manual', agent_id: 1, kind: 'file', file_name: 'installation.pdf', download_ticket: 'real-ticket', size: 123, sha256: 'a'.repeat(64), mime_type: 'application/pdf' }],
+  });
+  assert.equal(decision.contents[0].download_ticket, 'real-ticket');
+  assert.equal(decision.contents[0].filename, 'installation.pdf');
+  assert.equal(decision.contents[0].expected_bytes, 123);
+  assert.equal(decision.contents[0].sha256, 'a'.repeat(64));
+  assert.throws(() => parseDecision(JSON.stringify({ ...reply, contents: [{ type: 'file', resource_id: 'manual' }] }),
+    { agent: { id: 2 }, resources: [{ id: 'manual', agent_id: 1, kind: 'file', download_ticket: 'real-ticket' }] }), { code: 'INVALID_RESOURCE' });
+});
+
+test('upstream errors remain errors and API keys are redacted', async () => {
+  await withModel((req, res) => {
+    res.writeHead(401, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: { message: 'Invalid API key: test-only-secret' } }));
+  }, async (config) => {
+    await assert.rejects(handleReply({ requestBody: body, config }), (error) => {
+      assert.equal(error.code, 'MODEL_UPSTREAM_ERROR');
+      assert.equal(error.statusCode, 502);
+      assert.match(error.message, /401/);
+      assert.doesNotMatch(error.message, /test-only-secret/);
+      return true;
+    });
+  });
+});
+
+test('text generation and provider probe are real requests to the selected service', async () => {
+  await withModel((req, res, input) => {
+    res.setHeader('Content-Type', 'application/json');
+    if (req.url === '/v1/models') return res.end(JSON.stringify({ data: [{ id: 'test-vision' }] }));
+    assert.equal(input.messages[1].content, '优化这段业务目标。');
+    res.end(JSON.stringify({ choices: [{ message: { content: '清楚解答客户问题，事实不明时请人工核实。' } }] }));
+  }, async (config) => {
+    assert.equal((await probeProvider({ config })).ok, true);
+    const result = await generateText({ prompt: '优化这段业务目标。', config });
+    assert.match(result.text, /客户问题/);
+  });
+});
+
+test('configuration excludes the original commercial service and requires a selected provider', () => {
+  assert.throws(() => selectProvider({ providers: [], selectedProviderId: 'missing' }), { code: 'MODEL_NOT_CONFIGURED' });
+  assert.throws(() => selectProvider({ baseUrl: 'https://yijian.bh-chatgpt.com', model: 'any' }), { code: 'OFFICIAL_SERVICE_DISABLED' });
+  assert.equal(selectProvider().baseUrl, 'http://127.0.0.1:31415/v1');
+  assert.equal(selectProvider().model, 'auto:smart');
+});
+
+test('a loopback OpenAI gateway preserves auto, vision and standard request fields', async () => {
+  await withModel((req, res, input) => {
+    res.setHeader('Content-Type', 'application/json');
+    if (req.url === '/v1/models') return res.end(JSON.stringify({ data: [{ id: 'gateway-custom-vision' }] }));
+    assert.equal(input.model, 'auto');
+    assert.equal(input.reasoning_effort, 'none');
+    assert.equal('response_format' in input, false);
+    assert.equal('enable_thinking' in input, false);
+    assert.equal('chat_template_kwargs' in input, false);
+    assert.equal(input.messages.at(-1).content.filter((part) => part.type === 'image_url').length, 2);
+    assert.equal(input.messages.at(-1).content.at(-1).image_url.url, sampleImage);
+    res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(reply) } }] }));
+  }, async (config) => {
+    config.providers[0].model = 'auto';
+    const probe = await probeProvider({ config });
+    assert.equal(probe.ok, true);
+    assert.equal(probe.model, 'auto');
+    assert.equal(probe.routingAlias, true);
+    assert.equal(probe.modelListed, false);
+    assert.equal(probe.inferenceVerified, false);
+    const result = await handleReply({ requestBody: body, config });
+    assert.equal(result.model, 'auto');
+    assert.equal(result.local_decision.decision, 'reply');
+  });
+});
+
+test('rate limiting remains a 429 error and does not become an unexplained gateway failure', async () => {
+  await withModel((req, res) => {
+    res.writeHead(429, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: { message: 'quota exhausted test-only-secret' } }));
+  }, async (config) => {
+    await assert.rejects(handleReply({ requestBody: body, config }), error => {
+      assert.equal(error.code, 'MODEL_RATE_LIMITED');
+      assert.equal(error.statusCode, 429);
+      assert.doesNotMatch(error.message, /test-only-secret/);
+      return true;
+    });
+  });
+});
+
+test('the auto:smart alias preserves the resolved upstream model for display', async () => {
+  await withModel((req, res, input) => {
+    assert.equal(input.model, 'auto:smart');
+    assert.equal('response_format' in input, false);
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ model: 'synthetic-provider/vision-model', choices: [{ message: { content: JSON.stringify(reply) } }] }));
+  }, async config => {
+    config.providers[0].model = 'auto:smart';
+    const result = await handleReply({ requestBody: body, config });
+    assert.equal(result.model, 'synthetic-provider/vision-model');
+  });
+});
+
+test('truncated reasoning is reported as incomplete output rather than a sendable decision', async () => {
+  await withModel((req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ choices: [{ finish_reason: 'length', message: { content: 'Thinking Process: unfinished analysis' } }] }));
+  }, async config => {
+    await assert.rejects(handleReply({ requestBody: body, config }), { code: 'MODEL_OUTPUT_TRUNCATED' });
+  });
+});
+
+test('visual knowledge retrieval reads the current image before selecting evidence for a reply', async () => {
+  let calls = 0;
+  await withModel((req, res, input) => {
+    calls++;
+    res.setHeader('Content-Type', 'application/json');
+    if (calls === 1) {
+      assert.equal(input.messages.at(-1).content.filter(part => part.type === 'image_url').length, 1);
+      return res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ conversation: 'Synthetic Chat', query: '传奇款30W' }) } }] }));
+    }
+    assert.match(JSON.stringify(input.messages), /N7=18/);
+    res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(reply) } }] }));
+  }, async config => {
+    const result = await handleReply({ requestBody: body, config, retrieveKnowledge: async (query, conversation) => {
+      assert.equal(query, '传奇款30W'); assert.equal(conversation, 'Synthetic Chat');
+      return [{ id: 1, file_name: '来源.xlsx', text: '传奇款30W N7=18', source_locator: '来源.xlsx / 轨道灯 / 第7行' }];
+    } });
+    assert.equal(result.local_retrieval.query, '传奇款30W');
+    assert.equal(calls, 2);
+    assert.equal(result.local_control.actions_executed, false);
+  });
+});
+
+test('video analysis keeps six sampled frames on one timeline and binds rounded timestamps to real evidence', async () => {
+  let calls = 0;
+  await withModel((req, res, input) => {
+    calls++;
+    assert.equal(input.messages.at(-1).content.filter(part => part.type === 'image_url').length, 6);
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ model: 'synthetic-vision', choices: [{ message: { content: JSON.stringify({ summary: '合成分析', steps: [{ time: 2, title: '查看资料', action: '核对来源' }], improvements: [] }) } }] }));
+  }, async config => {
+    const result = await analyzeProcedureFrames({ title: '合成流程', goal: '', config, frames: [0, 1.1, 2.2, 3.3, 4.4, 5.5].map(time => ({ time, image: sampleImage })) });
+    assert.equal(calls, 1); assert.equal(result.steps[0].time, 2.2); assert.equal(result.model, 'synthetic-vision');
+  });
+});
+
+test('requests share a provider slot and a cancelled queued request never reaches the model', async () => {
+  let running = 0;
+  let peak = 0;
+  let calls = 0;
+  let releaseFirst;
+  const gate = new Promise((resolve) => { releaseFirst = resolve; });
+  await withModel(async (req, res) => {
+    calls += 1;
+    running += 1;
+    peak = Math.max(peak, running);
+    if (calls === 1) await gate;
+    running -= 1;
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ choices: [{ message: { content: '完成' } }] }));
+  }, async (config) => {
+    const first = generateText({ prompt: '第一项', config });
+    const cancel = new AbortController();
+    const cancelled = generateText({ prompt: '取消的第二项', config, signal: cancel.signal });
+    const third = generateText({ prompt: '第三项', config });
+    cancel.abort();
+    await assert.rejects(cancelled, { code: 'MODEL_CANCELLED' });
+    releaseFirst();
+    await Promise.all([first, third]);
+    assert.equal(calls, 2);
+    assert.equal(peak, 1);
+  });
+});
+
+test('optional live local model text and vision smoke test; synthetic data only', { skip: process.env.YIJIAN_TEST_MODEL !== '1', timeout: 120000 }, async () => {
+  const config = { timeoutMs: 110000, maxOutputTokens: 512 };
+  assert.equal((await probeProvider({ config })).ok, true);
+  const text = await generateText({ prompt: '这是人工合成测试。请只回复：本地模型连接正常。', config });
+  assert.match(text.text, /本地模型连接正常/);
+  const result = await handleReply({ requestBody: { input: [{ role: 'system', content: [{ type: 'input_text', text: '这是人工合成测试，不操作真实软件。图片只是合成测试色块；收到尚未处理的左侧消息“你好”，会话标题为“合成测试”，请按约定生成回复草稿。' }] },
+    { role: 'user', content: [{ type: 'input_text', text: '请承接合成测试消息，输出决策 JSON。' }, { type: 'input_image', image_url: sampleImage }] }] },
+    agent: { name: '合成测试助手', work_goal: '礼貌承接招呼', reply_style: '简短自然' }, config });
+  assert.equal(result.local_decision.decision, 'reply');
+  assert.equal(result.local_control.actions_executed, false);
+});

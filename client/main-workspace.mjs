@@ -1,0 +1,101 @@
+import { app, BrowserWindow, ipcMain, dialog, desktopCapturer, session, shell } from 'electron';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export function installWorkspace({ root, server, token, openWorkspace, release, getNavigation = () => 'chat' }) {
+  const sources = new Map(), selections = new Map();
+  let knowledgeAgentId = 0;
+  const trusted = sender => {
+    try { return path.resolve(fileURLToPath(sender.getURL().split('?')[0])) === path.resolve(root, 'app/resources/app/out/renderer/index.html'); }
+    catch { return false; }
+  };
+  const frameKey = frame => `${frame.processId}:${frame.routingId}`;
+  const handle = (name, fn) => ipcMain.handle(name, async (event, payload) => {
+    if (!trusted(event.sender)) return { status: false, msg: '此页面无权访问本机资料' };
+    try { return await fn(event, payload); }
+    catch (error) { return { status: false, msg: error.message || '本机操作失败' }; }
+  });
+  async function request(route, method = 'GET', body) {
+    const url = new URL(route, server);
+    if (url.origin !== server || !/^\/local\/(?:knowledge|teaching)(?:\/|$)/.test(url.pathname) || /\.\.|\\/.test(route)) throw new Error('本机接口地址无效');
+    return fetch(url, { method, redirect: 'error', headers: { authorization: 'Bearer ' + token, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(210000) });
+  }
+  handle('local:workspace-request', async (_event, { route, method = 'GET', body } = {}) => {
+    if (!['GET', 'POST', 'PUT', 'DELETE'].includes(method)) throw new Error('不支持此操作');
+    const response = await request(String(route || ''), method, body);
+    return response.json();
+  });
+  handle('local:workspace-context', () => ({ status: true, data: { knowledgeAgentId } }));
+  handle('local:initial-navigation', () => ({ status: true, data: { destination: getNavigation() } }));
+  handle('local:model-page', () => ({ status: true, data: { url: server + '/local/health?embedded=1#token=' + encodeURIComponent(token) } }));
+  handle('local:open-release-page', async () => { await shell.openExternal(release.releasePage); return { status: true }; });
+  handle('local:open-knowledge', (_event, agentId) => { knowledgeAgentId = Number(agentId) || 0; openWorkspace('knowledge'); return { status: true }; });
+  handle('local:workspace-upload', async (_event, payload) => {
+    const bytes = Buffer.from(payload.bytes || new ArrayBuffer(0));
+    const teaching = payload.kind === 'teaching';
+    if (!bytes.length || bytes.length > (teaching ? 25 : 30) * 1024 * 1024) throw new Error(teaching ? '录屏需在25MB以内' : '知识文件需在30MB以内');
+    const form = new FormData();
+    form.set('agent_id', String(Number(payload.agentId)));
+    form.set('file', new Blob([bytes], { type: String(payload.type || 'application/octet-stream') }), path.basename(String(payload.name || 'file')));
+    if (teaching) {
+      form.set('title', String(payload.title || '操作示教')); form.set('goal', String(payload.goal || ''));
+      form.set('duration_ms', String(Number(payload.durationMs) || 0)); form.set('steps', JSON.stringify(payload.steps || []));
+    }
+    const response = await fetch(server + (teaching ? '/local/teaching/recordings' : '/client/yijian/knowledge/upload'), {
+      method: 'POST', headers: { authorization: 'Bearer ' + token }, body: form, signal: AbortSignal.timeout(120000), redirect: 'error' });
+    return response.json();
+  });
+  handle('local:workspace-read-video', async (_event, id) => {
+    if (!/^[a-f0-9-]{36}$/i.test(String(id))) throw new Error('录屏编号无效');
+    const response = await request('/local/teaching/' + id + '/video');
+    if (!response.ok) return response.json();
+    const bytes = await response.arrayBuffer();
+    if (bytes.byteLength > 25 * 1024 * 1024) throw new Error('录屏超出读取上限');
+    return { status: true, data: { bytes, type: response.headers.get('content-type') } };
+  });
+  handle('local:workspace-save-file', async (event, payload) => {
+    const id = String(payload.id || '');
+    const route = payload.kind === 'knowledge' && /^\d+$/.test(id) ? '/local/knowledge/' + id + '/original'
+      : /^[a-f0-9-]{36}$/i.test(id) && ['video', 'steps'].includes(payload.kind) ? '/local/teaching/' + id + (payload.kind === 'video' ? '/video' : '/export') : '';
+    if (!route) throw new Error('导出文件类型无效');
+    const name = path.basename(String(payload.name || 'LumaFlow文件')).replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_');
+    const chosen = await dialog.showSaveDialog(BrowserWindow.fromWebContents(event.sender), { title: '保存原件', defaultPath: path.join(app.getPath('downloads'), name) });
+    if (chosen.canceled || !chosen.filePath) return { status: true, data: { canceled: true } };
+    const response = await request(route);
+    if (!response.ok) return response.json();
+    await fs.writeFile(chosen.filePath, Buffer.from(await response.arrayBuffer()));
+    return { status: true, data: { saved: true }, msg: '文件已保存' };
+  });
+  handle('local:teaching-sources', async event => {
+    const available = await desktopCapturer.getSources({ types: ['window', 'screen'], thumbnailSize: { width: 320, height: 180 }, fetchWindowIcons: false });
+    sources.set(event.sender.id, { ids: new Set(available.map(source => source.id)), expires: Date.now() + 60000 });
+    return { status: true, data: { sources: available.map(source => ({ id: source.id, name: source.name, thumbnail: source.thumbnail.toDataURL() })) } };
+  });
+  handle('local:teaching-select-source', (event, id) => {
+    const offered = sources.get(event.sender.id);
+    if (!offered || offered.expires < Date.now() || !offered.ids.has(id)) throw new Error('录制来源已失效，请重新选择窗口');
+    selections.set(frameKey(event.sender.mainFrame), { id, expires: Date.now() + 15000 });
+    return { status: true };
+  });
+  session.defaultSession.setDisplayMediaRequestHandler(async (request, callback) => {
+    const frame = request.frame;
+    const key = frame && frameKey(frame); const selection = key && selections.get(key);
+    if (key) selections.delete(key);
+    if (!frame || frame !== frame.top || !request.videoRequested || request.audioRequested || !request.userGesture || !selection || selection.expires < Date.now()) return callback(null);
+    try {
+      const available = await desktopCapturer.getSources({ types: ['window', 'screen'], thumbnailSize: { width: 0, height: 0 } });
+      const source = available.find(item => item.id === selection.id);
+      callback(source ? { video: source } : null);
+    } catch { callback(null); }
+  });
+  app.on('browser-window-created', (_event, window) => {
+    const contentsId = window.webContents.id;
+    window.webContents.on('destroyed', () => { sources.delete(contentsId); });
+    window.webContents.on('will-prevent-unload', event => {
+      const choice = dialog.showMessageBoxSync(window, { type: 'question', title: '有未保存的内容', message: '有尚未保存的设置或录屏，关闭可能丢失本次修改。', buttons: ['返回继续', '仍然关闭'], defaultId: 0, cancelId: 0 });
+      if (choice === 1) event.preventDefault();
+    });
+  });
+}
