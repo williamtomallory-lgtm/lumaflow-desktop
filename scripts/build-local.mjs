@@ -6,6 +6,8 @@ import { promisify } from 'node:util';
 import { brandLumaFlow } from './brand-lumaflow.mjs';
 import { installWorkspaceFeatures } from './install-workspace-features.mjs';
 import { installUnifiedShell } from './install-unified-shell.mjs';
+import { refineLumaFlowUI } from './refine-lumaflow-ui.mjs';
+import { stampWindows } from './stamp-windows.mjs';
 import release from '../release.mjs';
 
 let asar;
@@ -60,6 +62,7 @@ main = once(main, 'shell, safeStorage, Menu, BrowserWindow, ipcMain, clipboard }
 main = once(main, 'const require2 = __cjs_mod__.createRequire(import.meta.url);', `const require2 = __cjs_mod__.createRequire(import.meta.url);
 // This independently operated local copy never authenticates with the vendor service.
 const LOCAL_ROOT = path.resolve(process.resourcesPath, '..', '..');
+if (nodeFs.existsSync(path.join(LOCAL_ROOT, 'data', 'build-in-progress.json'))) process.exit(0);
 const LOCAL_SERVER = 'http://127.0.0.1:18745';
 const LOCAL_TOKEN = process.env.YIJIAN_LOCAL_TOKEN || nodeFs.readFileSync(path.join(LOCAL_ROOT, 'data', 'local-token.txt'), 'utf8').trim();
 const LOCAL_USER_DATA = process.env.LUMAFLOW_TEST_PROFILE ? path.resolve(process.env.LUMAFLOW_TEST_PROFILE) : path.join(LOCAL_ROOT, 'data', 'client');
@@ -207,10 +210,21 @@ await fs.writeFile(packagePath, JSON.stringify(manifest, null, 2));
 await brandLumaFlow(root, unpacked);
 await installWorkspaceFeatures(root, unpacked);
 await installUnifiedShell(root, unpacked);
+await refineLumaFlowUI(root, unpacked);
 const sourceExecutable = path.join(destination, '一见AI.exe'), localExecutable = path.join(destination, 'LumaFlow.exe');
 const existingExecutable = await fs.readFile(localExecutable).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
 const sourceExecutableBytes = await fs.readFile(sourceExecutable);
-if (!existingExecutable || createHash('sha256').update(existingExecutable).digest('hex') !== createHash('sha256').update(sourceExecutableBytes).digest('hex')) await fs.copyFile(sourceExecutable, localExecutable);
+const sourceExecutableSHA256=createHash('sha256').update(sourceExecutableBytes).digest('hex');
+const stamp=JSON.parse(await fs.readFile(path.join(root,'verification/executable-branding.json'),'utf8').catch(()=> 'null'));
+const iconSHA256=createHash('sha256').update(await fs.readFile(path.join(root,'branding/logo.ico'))).digest('hex');
+const executableCurrent=existingExecutable&&stamp?.sourceExecutableSHA256===sourceExecutableSHA256&&stamp?.executableSHA256===createHash('sha256').update(existingExecutable).digest('hex')&&stamp?.iconSHA256===iconSHA256&&stamp?.version===release.version;
+if(!executableCurrent) {
+  for(let attempt=0;;attempt++) {
+    try {await fs.copyFile(sourceExecutable,localExecutable);break;}
+    catch(error) {if(!['EBUSY','EPERM'].includes(error.code)||attempt>=5)throw error;await new Promise(resolve=>setTimeout(resolve,800));}
+  }
+  await stampWindows(root, localExecutable,sourceExecutableSHA256);
+}
 await fs.unlink(path.join(destination, '一见AI.exe'));
 await fs.unlink(path.join(destination, 'resources/app.asar')).catch(error => { if (error.code !== 'ENOENT') throw error; });
 await fs.writeFile(path.join(root, 'verification/build.json'), JSON.stringify({product:'LumaFlow',source,originalAsarSha256:hash,builtAt:new Date().toISOString(),localServer:'http://127.0.0.1:18745',defaultMode:'assisted',patchedFiles:['out/main/index.js','out/preload/index.cjs','out/renderer/assets/index-DJYYLcm8.js','out/renderer/assets/lumaflow-theme.css','package.json'],officialFilesModified:false},null,2));

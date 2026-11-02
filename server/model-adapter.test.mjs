@@ -89,7 +89,7 @@ test('strict decisions reject invented attachments, injected commands, and contr
   assert.throws(() => parseDecision('这里是结果：' + JSON.stringify(reply)), { code: 'INVALID_DECISION' });
 });
 
-test('compacts the identified native visual contract without discarding user evidence', async () => {
+for (const product of ['一见AI', 'LumaFlow']) test(`compacts the ${product} native visual contract without discarding user evidence`, async () => {
   await withModel((req, res, input) => {
     const all = JSON.stringify(input.messages);
     assert.doesNotMatch(all, /ORIGINAL_CONTRACT_PADDING/);
@@ -102,7 +102,7 @@ test('compacts the identified native visual contract without discarding user evi
     res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(reply) } }] }));
   }, async (config) => {
     config.providers[0].disableThinking = true;
-    await handleReply({ requestBody: { input: [{ role: 'system', content: '你是一见AI的微信视觉 Agent。ORIGINAL_CONTRACT_PADDING' },
+    await handleReply({ requestBody: { input: [{ role: 'system', content: `你是${product}的微信视觉 Agent。ORIGINAL_CONTRACT_PADDING` },
       { role: 'user', content: [{ type: 'input_text', text: '原始用户证据' }, { type: 'input_image', image_url: sampleImage }] }] }, config });
   });
 });

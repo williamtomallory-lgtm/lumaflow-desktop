@@ -4,11 +4,18 @@
   "private": true,
   "type": "module",
   "description": "LumaFlow single-window desktop workspace and local cloud-model service",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "test": "node --test server/*.test.mjs",
     "build:local": "node scripts/build-local.mjs",
+    "verify:ui": "node scripts/verify-ui.mjs",
     "start:server": "node server/app-server.mjs"
   },
-  "devDependencies": { "@electron/asar": "4.2.0" }
+  "devDependencies": {
+    "@babel/parser": "^8.0.4",
+    "@electron/asar": "4.2.0",
+    "playwright-core": "1.58.2"
+  }
 }

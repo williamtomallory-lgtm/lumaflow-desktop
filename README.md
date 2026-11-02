@@ -18,6 +18,9 @@ Windows 桌面工作空间：在同一个窗口管理消息、回复草稿、平
 
 ```powershell
 npm ci
+# Windows 图标与文件属性使用 Electron 官方 rcedit 2.0.0。
+New-Item -ItemType Directory -Force tools | Out-Null
+Invoke-WebRequest 'https://github.com/electron/rcedit/releases/download/v2.0.0/rcedit-x64.exe' -OutFile tools/rcedit-x64.exe
 # 可选：原程序不在默认安装目录时设置
 $env:YIJIAN_ORIGINAL_DIR = 'D:\Apps\yijian-electron'
 python scripts/extract-native.py
@@ -40,3 +43,11 @@ PDF、Office 等资料的文字提取需要本机 PowerShell/Windows 相应功�
 自动回复仍需在本机确认平台、接待范围及权限后启动。源码测试和合成界面验收不代表已验证真实微信收发。
 
 第三方依赖与本机原程序的权利说明见 [NOTICE.md](NOTICE.md)。
+
+## 设计规范
+
+完整的 Awesome DESIGN.md 参考合集安装在设计工作环境中；项目内的 [DESIGN.md](DESIGN.md) 将 Linear、Notion、Mintlify 的公开界面分析适配为 LumaFlow 的统一规则，所选原文及 MIT 授权保存在 `docs/design-sources/`。统一样式位于 `branding/design-system.css`。这些资料是第三方设计分析，不是厂商官方规范。
+
+构建并启动本机服务后可运行 `npm run verify:ui`，使用隔离的桌面配置检查导航、对比度、弹窗、实际 CSV 导出、合成聊天状态以及空/错误状态。截图与结果保存在忽略的 `verification/`，其中可能显示本机资料，不提交到源码仓库。脚本只在隔离进程注入合成状态，不启动实际消息处理；无知识资料时会跳过原件预览。
+
+本次界面调整的实际验收记录见 [docs/ui-polish-verification.md](docs/ui-polish-verification.md)。

@@ -340,7 +340,7 @@ export async function handleReply({ requestBody, platform = 'wechat', agent = {}
   // Replace the identified packaged contract with the concise equivalent below; preserve all user text and images.
   // This avoids sending two long visual contracts through the small local model's context window.
   const messages = normalizeMessages(requestBody).filter((message) => !(message.role === 'system'
-    && message.content.some((part) => part.type === 'text' && /你是一见AI的(?:微信|企业微信|QQ)视觉 Agent/u.test(part.text))));
+    && message.content.some((part) => part.type === 'text' && /你是(?:LumaFlow|一见AI)的(?:微信|企业微信|QQ)视觉 Agent/u.test(part.text))));
   const available = safeResources(resources, agent);
   const localContext = requestBody?.local_context ?? requestBody?.metadata ?? {};
   const title = clean(localContext.conversation_title ?? requestBody?.conversation_title, 300);

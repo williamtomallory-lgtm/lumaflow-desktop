@@ -107,6 +107,11 @@ export function createLocalServer({ dataDirectory = path.join(rootDirectory, 'da
   };
   async function route(req, res, url) {
     const p = url.pathname; const method = req.method; const query = url.searchParams;
+    if (method === 'GET' && p === '/local/design-system.css') {
+      res.setHeader('content-type', 'text/css; charset=utf-8');
+      res.setHeader('cache-control', 'no-cache');
+      return res.end(await readFile(new URL('../branding/design-system.css', import.meta.url)));
+    }
     if (method === 'GET' && p === '/local/health') {
       if (String(req.headers.accept || '').includes('text/html')) {
         res.setHeader('content-security-policy', "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'self' file:; base-uri 'none'");

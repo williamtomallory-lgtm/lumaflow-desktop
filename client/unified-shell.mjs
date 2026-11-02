@@ -2,10 +2,10 @@ import release from '../release.mjs';
 
 export function createUnifiedComponents(ui) {
   const { React, h, api, unwrap, Button, Icon } = ui;
-  const labels = { chat: '消息与回复', platforms: '平台设置', agents: 'Agent', knowledge: '知识库', tasks: '任务', imports: '聊天整理', reports: '数据', plan: '模型与 API', cooperation: '关于 LumaFlow', system: '设置' };
+  const labels = { chat: '消息与回复', platforms: '平台设置', agents: 'Agent', knowledge: '知识库', tasks: '任务', imports: '聊天整理', reports: '运行数据', plan: '模型与 API', system: '设置' };
   const platforms = { wechat: '微信', wecom: '企业微信', qq: 'QQ', whatsapp: 'WhatsApp' };
   function SidebarBrand() {
-    return h('div', { className: 'lf-sidebar-brand' }, h('img', { src: new URL('../lumaflow-wordmark.svg', import.meta.url).href, alt: 'LumaFlow' }), h('span', null, '一个工作空间，连接每次对话 · ' + release.label));
+    return h('div', { className: 'lf-sidebar-brand' }, h('img', { src: new URL('../lumaflow-wordmark.svg', import.meta.url).href, alt: 'LumaFlow' }), h('span', null, '微信接待工作空间 · ' + release.label));
   }
   function WorkspaceHeader({ section, runtime, onChat }) {
     const state = !runtime?.ready ? '正在读取状态' : runtime.error ? '需要处理' : runtime.running ? runtime.pending ? '有回复待确认' : '正在运行' : '未启动';
@@ -18,7 +18,7 @@ export function createUnifiedComponents(ui) {
     if (section !== 'chat') pages.current.set(section, children);
     return h('div', { className: 'lf-unified-pages' },
       h('section', { className: 'lf-unified-page lf-runtime-page', hidden: section !== 'chat', 'aria-label': '消息与回复', key: 'chat' }, runtimePage),
-      [...pages.current].map(([name, content]) => h('section', { className: 'lf-unified-page ' + (name === 'plan' ? 'lf-model-page' : ''), hidden: section !== name, 'aria-label': labels[name] || name, key: name }, content)));
+      [...pages.current].map(([name, content]) => h('section', { className: 'lf-unified-page ' + (name === 'plan' ? 'lf-model-page' : ''), hidden: section !== name, 'aria-label': labels[name] || name, key: name }, React.isValidElement(content) ? React.cloneElement(content, { isActive: name === section }) : content)));
   }
   function ModelSettingsPanel() {
     const [url, setURL] = React.useState(''), [error, setError] = React.useState(''), [loaded, setLoaded] = React.useState(false);
@@ -34,7 +34,7 @@ export function createUnifiedComponents(ui) {
   function ChatWelcome({ state }) {
     return h('div', { className: 'lf-chat-welcome' },
       h('div', { className: 'lf-chat-welcome-main' }, h('img', { src: new URL('../lumaflow-logo.svg', import.meta.url).href, alt: '', 'aria-hidden': true }),
-        h('span', { className: 'lf-eyebrow' }, 'LUMAFLOW / MESSAGES'),
+        h('span', { className: 'lf-eyebrow' }, '消息工作台'),
         h('h2', null, state.isRunning ? '正在等待新的会话消息' : '把对话与工作，放在一起'),
         h('p', null, state.isRunning ? '识别到需要处理的新消息后，来信和回复草稿会显示在这里。' : '先确认平台和接待范围，再启动消息处理。来信、草稿与发送状态会在这里统一呈现。')),
       h('div', { className: 'lf-chat-quick-actions' },
