@@ -1,0 +1,88 @@
+:root {--lf-motion-fast:120ms;--lf-motion-base:180ms;--lf-motion-enter:220ms;--lf-ease:cubic-bezier(.16,1,.3,1);--lf-ease-standard:cubic-bezier(.2,0,0,1)}
+button,a,input,select,textarea {transition-property:background-color,border-color,color,box-shadow,opacity,transform;transition-duration:var(--lf-motion-fast);transition-timing-function:var(--lf-ease-standard)}
+button:not(:disabled):active {transform:translateY(1px)}
+button:disabled {transform:none}
+.lf-button {position:relative;isolation:isolate}
+.lf-button-content {display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:0;transition:opacity var(--lf-motion-fast)}
+.lf-button[data-pending=true]>.lf-button-content {opacity:.25}
+.lf-button-spinner {position:absolute;left:calc(50% - 7px);top:calc(50% - 7px);width:14px;height:14px;border:1.5px solid currentColor;border-right-color:transparent;border-radius:50%;animation:lf-rotate .8s linear infinite}
+.lf-sr-only {position:absolute!important;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+.settings-nav {position:relative;isolation:isolate}
+.settings-nav>.lf-nav-indicator {position:absolute;top:0;left:12px;right:12px;border-radius:9px;background:var(--lf-accent-soft);box-shadow:inset 0 0 0 1px #d3e3d9;pointer-events:none;z-index:0;opacity:0;transition:transform var(--lf-motion-base) var(--lf-ease),height var(--lf-motion-fast),opacity var(--lf-motion-fast)}
+.settings-nav>button {position:relative;z-index:1}
+.settings-nav>button.active {background:transparent!important;border-color:transparent!important;box-shadow:none!important}
+.settings-nav>button:not(.active):hover {background:#eaf0ec;box-shadow:none}
+.settings-nav>button:active {transform:none}
+.lf-breadcrumb strong {animation:lf-content-in var(--lf-motion-base) var(--lf-ease)}
+.lf-unified-page {scroll-behavior:auto;scrollbar-gutter:stable;outline:none}
+.lf-unified-page h2:focus {outline:none}
+.lf-unified-shell:has(.lf-unified-pages[data-scrolled=true]) .lf-workspace-header {box-shadow:0 4px 14px #17302509}
+.lf-chat-quick-actions>button:hover {transform:translateY(-2px);border-color:var(--lf-border-strong);box-shadow:0 5px 16px #17302509}
+.lf-chat-quick-actions>button:active {transform:translateY(0)}
+.lf-document-row {transition:background-color var(--lf-motion-fast),border-color var(--lf-motion-fast)}
+.lf-document-row:hover {background:#fafcfb;border-color:#c9d9cf}
+.lf-filter-row {position:relative}
+.lf-search .lf-button {min-width:32px;min-height:32px;width:32px;padding:0;border:0;background:transparent;flex-shrink:0}
+.lf-unified-page,.lf-modal-body,.lf-command-results,.lf-model-settings .table-scroll {scrollbar-width:thin;scrollbar-color:#b7c5bc transparent}
+.lf-upload-area {transition:border-color var(--lf-motion-base),background-color var(--lf-motion-base),box-shadow var(--lf-motion-base)}
+.lf-upload-area.dragging {border:1px dashed var(--lf-accent);background:var(--lf-accent-soft);box-shadow:inset 0 0 0 3px #2860440a}
+.lf-skeleton {display:grid;gap:12px;padding:16px 0;min-height:240px}
+.lf-skeleton-row {display:flex;align-items:center;gap:16px;padding:14px 0;border-bottom:1px solid var(--lf-border)}
+.lf-skeleton-row>i {width:40px;height:44px;border-radius:8px;background:#e7eeea}
+.lf-skeleton-row>div {flex:1;display:grid;gap:12px}
+.lf-skeleton-row span {display:block;height:12px;max-width:56%;border-radius:4px;background:#e7eeea}
+.lf-skeleton-row span+span {max-width:80%;height:10px}
+.lf-skeleton-row {animation:lf-skeleton-pulse 1.6s ease-in-out infinite}
+.lf-notice,.lf-error,.settings-toast,.runtime-notice,.lf-global-feedback {animation:lf-feedback-in var(--lf-motion-base) var(--lf-ease);overflow-wrap:anywhere}
+.lf-modal-backdrop {position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:24px;background:#14251d66;backdrop-filter:none;animation:lf-backdrop-in 140ms ease-out;-webkit-app-region:no-drag;overscroll-behavior:contain}
+.lf-modal {display:flex;flex-direction:column;max-height:calc(100dvh - 48px);min-height:0;animation:lf-dialog-in var(--lf-motion-enter) var(--lf-ease);outline:none}
+.lf-modal-header {flex-shrink:0}
+.lf-modal-body {flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;scroll-padding:24px}
+.lf-modal-footer {flex-shrink:0;padding:16px 24px;border-top:1px solid var(--lf-border);border-radius:0 0 14px 14px;background:var(--lf-surface)}
+.lf-modal-footer .lf-modal-actions {margin:0;padding:0;border:0;min-height:36px}
+.lf-confirm-dialog {max-width:480px;width:100%;background:var(--lf-surface)}
+.lf-confirm-copy {margin:0;font-size:14px;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--lf-secondary)}
+.lf-modal fieldset {border:0;margin:0;padding:0;min-inline-size:0}
+.lf-command-trigger {min-height:34px;white-space:nowrap;color:var(--lf-secondary);-webkit-app-region:no-drag}
+kbd {font-family:var(--lf-font);font-size:12px;font-weight:400;line-height:1.5;border:1px solid var(--lf-border);border-radius:4px;padding:1px 5px;color:var(--lf-secondary);background:#f5f8f6;white-space:nowrap}
+.lf-command-dialog {width:min(600px,100%);background:var(--lf-surface)}
+.lf-command-dialog .lf-modal-body {padding:0}
+.lf-command-dialog .lf-modal-header {padding:16px 20px}
+.lf-command-dialog .lf-modal-header h2 {font-size:16px}
+.lf-command-search {display:flex;align-items:center;gap:12px;padding:14px 20px;border-bottom:1px solid var(--lf-border);color:var(--lf-muted)}
+.lf-command-search input {width:100%;height:36px;min-width:0;border:0!important;outline:0!important;box-shadow:none!important;padding:0;font-size:15px;background:transparent;color:var(--lf-text)}
+.lf-command-search:focus-within {box-shadow:inset 0 -2px var(--lf-accent)}
+.lf-command-results {max-height:min(440px,55vh);overflow:auto;padding:8px;overscroll-behavior:contain}
+.lf-command-results>button {display:block;width:100%;border:1px solid transparent;border-radius:8px;text-align:left;background:transparent;padding:10px 12px;color:var(--lf-secondary);min-height:64px;box-shadow:none}
+.lf-command-results .lf-button-content {display:grid;width:100%;grid-template-columns:24px minmax(0,1fr) auto;align-items:center;gap:12px;text-align:left}
+.lf-command-results>button[aria-selected=true] {background:var(--lf-accent-soft);border-color:#d4e5db;color:var(--lf-accent)}
+.lf-command-results strong,.lf-command-results small {display:block;font-size:14px;font-weight:500;color:var(--lf-text)}
+.lf-command-results small {font-size:12px;font-weight:400;margin-top:3px;color:var(--lf-secondary)}
+.lf-command-help {display:flex;gap:20px;border-top:1px solid var(--lf-border);margin:0;padding:12px 20px;font-size:12px;color:var(--lf-muted)}
+.lf-motion-setting {display:flex;justify-content:space-between;align-items:center;gap:20px;margin:4px 0 14px;font-weight:400}
+.lf-motion-setting strong,.lf-motion-setting small {display:block;font-size:14px;color:var(--lf-text)}
+.lf-motion-setting small {font-size:12px;color:var(--lf-secondary);margin-top:5px;line-height:1.7}
+.lf-motion-setting select {width:190px;min-width:150px;height:40px;border:1px solid var(--lf-border-strong);border-radius:8px;background:#fff;padding:8px 12px;color:var(--lf-text)}
+.lf-global-feedback {position:fixed;right:24px;bottom:24px;z-index:1100;max-width:440px;padding:14px 18px;box-shadow:0 8px 24px #17302514}
+.lf-model-settings .lf-api-tabs {position:relative}
+.lf-model-settings .tab {transition:color var(--lf-motion-fast),border-color var(--lf-motion-base)}
+.lf-model-settings .secondary {color:var(--lf-secondary)}.lf-model-settings .danger {color:var(--lf-danger);border-color:#ebd0cb}
+.lf-model-settings [role=tabpanel] {animation:lf-content-in var(--lf-motion-base) var(--lf-ease)}
+.lf-model-settings [aria-invalid=true] {border-color:var(--lf-danger)!important;box-shadow:0 0 0 2px #b4231810}
+.lf-field-error {display:block;font-size:12px;line-height:1.6;margin-top:5px;color:var(--lf-danger)}
+.lf-dirty-bar {display:flex;align-items:center;justify-content:space-between;gap:16px;margin:16px 0 0;padding:10px 14px;border:1px solid #e7dac0;border-radius:8px;background:#fffaf0;color:var(--lf-warning);font-size:12px}
+.lf-dirty-bar button {font-size:12px;min-height:32px}
+.lf-model-settings .form-actions {position:sticky;bottom:0;z-index:2;background:var(--lf-surface);padding:16px 0 0;box-shadow:0 -12px 14px #fff}
+.lf-native-confirm {width:min(480px,calc(100vw - 48px));max-height:calc(100vh - 48px);border:1px solid var(--lf-border);border-radius:14px;background:#fff;color:var(--lf-text);padding:24px;box-shadow:0 18px 64px #17302524;animation:lf-dialog-in var(--lf-motion-enter) var(--lf-ease)}
+.lf-native-confirm::backdrop {background:#14251d66;animation:lf-backdrop-in 140ms ease-out}
+.lf-native-confirm h2 {font-size:18px;margin:0 0 14px}.lf-native-confirm p {font-size:14px;line-height:1.8;color:var(--lf-secondary);white-space:pre-wrap;overflow-wrap:anywhere;margin-bottom:22px}
+.lf-native-confirm .actions {justify-content:flex-end}
+@keyframes lf-rotate {to{transform:rotate(360deg)}}
+@keyframes lf-content-in {from{opacity:.65}to{opacity:1}}
+@keyframes lf-feedback-in {from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+@keyframes lf-dialog-in {from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}
+@keyframes lf-backdrop-in {from{opacity:0}to{opacity:1}}
+@keyframes lf-skeleton-pulse {0%,100%{opacity:.65}50%{opacity:1}}
+@media(max-width:1100px){.lf-command-trigger .lf-button-content>span,.lf-command-trigger kbd{display:none}.lf-command-trigger{width:36px;padding:0}.lf-header-actions{gap:8px}.lf-motion-setting{align-items:flex-start}.lf-motion-setting select{width:150px}}
+html[data-lf-motion=reduced] *,html[data-lf-motion=reduced] *::before,html[data-lf-motion=reduced] *::after {animation:none!important;transition:none!important;scroll-behavior:auto!important}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}

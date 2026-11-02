@@ -1,5 +1,5 @@
 export function createReportsPanel(ui) {
-  const { React, h, api, Button, Icon } = ui;
+  const { React, h, api, Button, Icon, SkeletonRows } = ui;
   const labels = { wechat: '微信', wecom: '企业微信', qq: 'QQ', whatsapp: 'WhatsApp' };
   const logos = { wechat: 'wechat-CGaQDEy1.png', wecom: 'wecom-Bopd_nrR.png', qq: 'qq-DI9M1ih7.png', whatsapp: 'whatsapp-BPcdYGc8.png' };
   const number = value => Number.isFinite(Number(value)) ? Math.max(0, Number(value)) : 0;
@@ -25,7 +25,7 @@ export function createReportsPanel(ui) {
       h('div', { className: 'lf-page-heading' }, h('div', null, h('h2', null, '运行数据'), h('p', null, '查看模型请求、回复生成与实际发送记录。')),
         h('div', { className: 'lf-actions' }, h(Button, { onClick: load, disabled: busy }, h(Icon, { name: 'refresh', size: 16 }), busy ? '正在刷新…' : '刷新'), h(Button, { primary: true, onClick: exportCSV, disabled: !report }, h(Icon, { name: 'download', size: 16 }), '导出运行数据'))),
       error ? h('p', { className: 'lf-error', role: 'alert' }, error, h(Button, { onClick: load }, '重试')) : null,
-      !report && busy ? h('div', { className: 'lf-empty', role: 'status' }, '正在读取运行数据…') : null,
+      !report && busy ? h(SkeletonRows, { label: '正在读取运行数据…' }) : null,
       report ? h(React.Fragment, null,
         h('div', { className: 'lf-report-grid' }, metric('模型请求', report.request_count, '本机累计请求次数', 'api'), metric('生成回复', report.reply_count, '模型决定生成回复的次数', 'chat'), metric('已发送', report.sent_count, '记录为发送成功的次数', 'send'), metric('异常记录', report.failed_count, '模型请求或发送异常', 'alert')),
         h('div', { className: 'lf-report-columns' },

@@ -23,7 +23,7 @@ visit(parse(renderer, { sourceType: 'module' }));
 const assets = await fs.readdir(path.join(base, 'out/renderer/assets'));
 if (assets.some(name => /^yijian.*\.(png|svg|ico)$/i.test(name))) findings.push('Old product image remains');
 if (!main.includes("defaultPath:'LumaFlow-运行数据.csv'")) findings.push('Export default name is not branded');
-for (const file of ['ui.mjs', 'knowledge-panel.mjs', 'teaching-panel.mjs', 'reports-panel.mjs', 'unified-shell.mjs']) {
+for (const file of ['ui.mjs', 'interaction-core.mjs', 'interactions.mjs', 'knowledge-panel.mjs', 'teaching-panel.mjs', 'reports-panel.mjs', 'unified-shell.mjs']) {
   if (/一见/gu.test(await fs.readFile(path.join(base, 'out/renderer/assets/lf-workspace', file), 'utf8'))) findings.push('Old text in feature module ' + file);
 }
 const native = path.join(root, 'app/resources/native/win32-local');
@@ -31,7 +31,7 @@ for (const file of await fs.readdir(native)) if (file.endsWith('.cjs') && /一�
 const manifest = JSON.parse(await fs.readFile(path.join(base, 'package.json'), 'utf8'));
 if (manifest.productName !== 'LumaFlow' || /一见/.test(manifest.description || '')) findings.push('Product metadata is not branded');
 const report = { status: findings.length ? 'FAIL' : 'PASS', oldVisibleBrandAbsent: !findings.length, aboutPageRemoved: true, commercialDialogsRemoved: true,
-  exportDefaultName: 'LumaFlow-运行数据.csv', oldLogoAbsent: true, featureModulesChecked: 5, designSystem: 'branding/design-system.css',
+  exportDefaultName: 'LumaFlow-运行数据.csv', oldLogoAbsent: true, featureModulesChecked: 7, designSystem: 'branding/design-system.css',
   compatibilityNote: 'Internal protocol identifiers and legacy error matchers remain for existing sessions. Original copyright notices remain in THIRD-PARTY-NOTICES.txt.', findings, verifiedAt: new Date().toISOString() };
 await fs.mkdir(path.join(root, 'verification'), { recursive: true });
 await fs.writeFile(path.join(root, 'verification/ui-brand-audit.json'), JSON.stringify(report, null, 2));

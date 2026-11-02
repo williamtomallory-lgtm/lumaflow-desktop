@@ -51,3 +51,5 @@ PDF、Office 等资料的文字提取需要本机 PowerShell/Windows 相应功�
 构建并启动本机服务后可运行 `npm run verify:ui`，使用隔离的桌面配置检查导航、对比度、弹窗、实际 CSV 导出、合成聊天状态以及空/错误状态。截图与结果保存在忽略的 `verification/`，其中可能显示本机资料，不提交到源码仓库。脚本只在隔离进程注入合成状态，不启动实际消息处理；无知识资料时会跳过原件预览。
 
 本次界面调整的实际验收记录见 [docs/ui-polish-verification.md](docs/ui-polish-verification.md)。
+
+交互与动效规则见 [docs/interaction-spec.md](docs/interaction-spec.md)，主窗口和内嵌 API 使用同一套动效样式。`npm run verify:interactions` 检查快速跳转、确认与取消、未保存编辑、输入校验、重复点击、延迟搜索、滚动保留及减少动效；仅使用合成示教进行临时写入和清理。界面支持 Ctrl+K、Alt+1–9，设置页可选择减少动态效果。

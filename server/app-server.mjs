@@ -112,6 +112,12 @@ export function createLocalServer({ dataDirectory = path.join(rootDirectory, 'da
       res.setHeader('cache-control', 'no-cache');
       return res.end(await readFile(new URL('../branding/design-system.css', import.meta.url)));
     }
+    if (method === 'GET' && ['/local/interactions.css', '/local/settings-interactions.js'].includes(p)) {
+      const css = p.endsWith('.css');
+      res.setHeader('content-type', css ? 'text/css; charset=utf-8' : 'text/javascript; charset=utf-8');
+      res.setHeader('cache-control', 'no-cache');
+      return res.end(await readFile(new URL(css ? '../branding/interactions.css' : './settings-interactions.js', import.meta.url)));
+    }
     if (method === 'GET' && p === '/local/health') {
       if (String(req.headers.accept || '').includes('text/html')) {
         res.setHeader('content-security-policy', "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'self' file:; base-uri 'none'");

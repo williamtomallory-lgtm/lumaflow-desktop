@@ -1,7 +1,8 @@
 import release from '../release.mjs';
+import { animate, reducedMotion } from './interaction-core.mjs';
 
 export function createUnifiedComponents(ui) {
-  const { React, h, api, unwrap, Button, Icon } = ui;
+  const { React, h, api, unwrap, Button, Icon, InteractionToolbar, AppearanceSettings } = ui;
   const labels = { chat: '消息与回复', platforms: '平台设置', agents: 'Agent', knowledge: '知识库', tasks: '任务', imports: '聊天整理', reports: '运行数据', plan: '模型与 API', system: '设置' };
   const platforms = { wechat: '微信', wecom: '企业微信', qq: 'QQ', whatsapp: 'WhatsApp' };
   function SidebarBrand() {
@@ -10,13 +11,21 @@ export function createUnifiedComponents(ui) {
   function WorkspaceHeader({ section, runtime, onChat }) {
     const state = !runtime?.ready ? '正在读取状态' : runtime.error ? '需要处理' : runtime.running ? runtime.pending ? '有回复待确认' : '正在运行' : '未启动';
     return h('header', { className: 'lf-workspace-header' }, h('div', { className: 'lf-breadcrumb' }, h('span', null, '工作空间'), h('i', null, '/'), h('strong', null, labels[section] || '工作台')),
-      h('div', { className: 'lf-header-actions' }, h('span', { className: 'lf-runtime-chip ' + (runtime?.running ? 'running' : '') + (runtime?.error ? ' error' : '') }, h('i'), (platforms[runtime?.platform] || '微信') + ' · ' + state),
+      h('div', { className: 'lf-header-actions' }, h(InteractionToolbar, { section }), h('span', { className: 'lf-runtime-chip ' + (runtime?.running ? 'running' : '') + (runtime?.error ? ' error' : '') }, h('i'), (platforms[runtime?.platform] || '微信') + ' · ' + state),
         section !== 'chat' ? h(Button, { onClick: onChat }, runtime?.pending ? '查看待确认回复' : '返回消息') : null));
   }
   function PersistentPages({ section, runtimePage, children }) {
-    const pages = React.useRef(new Map());
+    const pages = React.useRef(new Map()), container = React.useRef(null), scroll = React.useRef(new Map()), focus = React.useRef(new Map()), focusRequested = React.useRef(false);
+    React.useEffect(() => { const request = () => { focusRequested.current = true; }; window.addEventListener('lf:focus-page', request); return () => window.removeEventListener('lf:focus-page', request); }, []);
+    React.useLayoutEffect(() => {
+      const page = container.current?.querySelector('.lf-unified-page:not([hidden])'); if (!page) return;
+      page.scrollTop = scroll.current.get(section) || 0;
+      container.current.dataset.scrolled = String(page.scrollTop > 8);
+      void animate(page, [{ opacity: .65 }, { opacity: 1 }], 150);
+      if (focusRequested.current) { focusRequested.current = false; const saved = focus.current.get(section), target = saved?.isConnected && !saved.closest('[hidden]') ? saved : page.querySelector('h2') || page; if (!target.hasAttribute('tabindex') && !target.matches('button,input,select,textarea,a[href]')) target.tabIndex = -1; target.focus({ preventScroll: true }); }
+    }, [section]);
     if (section !== 'chat') pages.current.set(section, children);
-    return h('div', { className: 'lf-unified-pages' },
+    return h('div', { className: 'lf-unified-pages', ref: container, onScrollCapture: event => { const page = event.target; if (page.classList?.contains('lf-unified-page') && !page.hidden) { scroll.current.set(section, page.scrollTop); container.current.dataset.scrolled = String(page.scrollTop > 8); } }, onFocusCapture: event => { if (event.target.closest('.lf-unified-page')) focus.current.set(section, event.target); } },
       h('section', { className: 'lf-unified-page lf-runtime-page', hidden: section !== 'chat', 'aria-label': '消息与回复', key: 'chat' }, runtimePage),
       [...pages.current].map(([name, content]) => h('section', { className: 'lf-unified-page ' + (name === 'plan' ? 'lf-model-page' : ''), hidden: section !== name, 'aria-label': labels[name] || name, key: name }, React.isValidElement(content) ? React.cloneElement(content, { isActive: name === section }) : content)));
   }
@@ -29,7 +38,7 @@ export function createUnifiedComponents(ui) {
     }, []);
     return h('div', { className: 'lf-inline-model-settings' }, error ? h('p', { className: 'lf-error', role: 'alert' }, error) : null,
       !loaded && !error ? h('div', { className: 'lf-inline-loading', role: 'status' }, '正在读取模型与 API 设置…') : null,
-      url ? h('iframe', { src: url, title: '模型与 API 设置', className: 'lf-model-iframe', onLoad: () => setLoaded(true), referrerPolicy: 'no-referrer' }) : null);
+      url ? h('iframe', { src: url, title: '模型与 API 设置', className: 'lf-model-iframe', onLoad: event => { setLoaded(true); event.currentTarget.contentWindow.postMessage({ type: 'lf:motion', reduced: reducedMotion() }, 'http://127.0.0.1:18745'); }, referrerPolicy: 'no-referrer' }) : null);
   }
   function ChatWelcome({ state }) {
     return h('div', { className: 'lf-chat-welcome' },
@@ -65,6 +74,7 @@ export function createUnifiedComponents(ui) {
       h('article', { className: 'desktop-card lf-settings-card' }, h('div', { className: 'lf-settings-card-heading' }, h('h3', null, '版本更新'), h('span', null, 'GitHub Releases')),
         h('div', { className: 'lf-settings-update' }, h('div', null, h('strong', null, '当前版本 ' + release.label), h('p', null, '版本号 ' + release.version + ' · Windows 桌面版'), h('p', { className: 'lf-settings-note' }, '从私有仓库发布页查看并下载更新，当前版本不会自动下载安装。')),
           h('div', { className: 'lf-settings-actions' }, h(Button, { disabled: checking || updateState?.phase === 'checking', onClick: check }, checking ? '检查中…' : '检查更新'), h(Button, { primary: true, onClick: openReleases }, '查看发布版本')))),
+      h(AppearanceSettings),
       notice ? h('p', { role: 'status', className: 'lf-notice' }, notice) : null,
       error ? h('p', { role: 'alert', className: 'lf-error' }, error) : null);
   }

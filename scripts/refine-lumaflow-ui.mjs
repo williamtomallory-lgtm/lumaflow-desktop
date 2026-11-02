@@ -45,6 +45,8 @@ export async function refineLumaFlowUI(root, unpacked) {
   const assets = path.join(unpacked, 'out/renderer/assets');
   const rendererPath = path.join(assets, 'index-DJYYLcm8.js');
   let renderer = await fs.readFile(rendererPath, 'utf8');
+  if (!renderer.includes('createWorkspaceFeatures(reactExports, window.yijian)')) throw new Error('Workspace portal bridge changed');
+  renderer = renderer.replace('createWorkspaceFeatures(reactExports, window.yijian)', 'createWorkspaceFeatures(reactExports, window.yijian, reactDomExports.createPortal)');
   const changes = [], found = new Set();
   for (const node of ast(renderer).program.body) {
     if (node.type !== 'FunctionDeclaration') continue;
@@ -89,9 +91,22 @@ export async function refineLumaFlowUI(root, unpacked) {
     if (icon?.type === 'CallExpression' && icon.arguments[0]?.name !== 'LumaFeatureIcon') navChanges.push({ start: icon.start, end: icon.end, value: `jsxRuntimeExports.jsx(LumaFeatureIcon,{name:'${icons[section]}'})` });
   });
   renderer = apply(renderer, navChanges);
+  const navAnchor = 'className: "settings-nav", children: [';
+  if (!renderer.includes(navAnchor)) throw new Error('Navigation indicator boundary changed');
+  renderer = renderer.replace(navAnchor, navAnchor + "jsxRuntimeExports.jsx('span',{className:'lf-nav-indicator','aria-hidden':true}),");
+  const confirmations = [];
+  visit(ast(renderer), node => {
+    if (node.type === 'CallExpression' && node.callee?.object?.name === 'window' && node.callee.property?.name === 'confirm') confirmations.push({ start: node.start, end: node.end, value: `await lumaFeatures().confirmAction({title:'确认移除',description:${renderer.slice(node.arguments[0].start,node.arguments[0].end)},confirmLabel:'确认移除'})` });
+  });
+  if (confirmations.length !== 3) throw new Error('Legacy confirmation boundaries changed');
+  renderer = apply(renderer, confirmations);
   const taskSignature = 'function CreateTaskDialog({ agents, onCancel, onCreated, onMessage }) {';
   if (!renderer.includes(taskSignature)) throw new Error('Task dialog accessibility boundary changed');
-  renderer = renderer.replace(taskSignature, taskSignature + "\n  lumaFeatures().useLegacyDialogA11y('.desktop-task-dialog','新建任务',cancel);");
+  renderer = renderer.replace(taskSignature, taskSignature + "\n  const taskClosingRef=reactExports.useRef(false);\n  lumaFeatures().useLegacyDialogA11y('.desktop-task-dialog','新建任务',cancel);");
+  const taskDialog=ast(renderer).program.body.find(node=>node.type==='FunctionDeclaration'&&node.id.name==='CreateTaskDialog');
+  const cancel=taskDialog?.body.body.find(node=>node.type==='FunctionDeclaration'&&node.id.name==='cancel');
+  if(!cancel)throw new Error('Task cancellation boundary changed');
+  renderer=apply(renderer,[{start:cancel.body.start,end:cancel.body.end,value:`{if(taskClosingRef.current)return;taskClosingRef.current=true;try{if((name2.trim()||audience.trim()||content2.trim()||attachments.length)&&!await lumaFeatures().confirmAction({title:'放弃未保存的任务',description:'尚未创建的任务内容与附件将被放弃。',confirmLabel:'放弃任务'}))return;${renderer.slice(cancel.body.start+1,cancel.body.end-1)}}finally{taskClosingRef.current=false;}}`}]);
   renderer = cleanCopy(renderer).replaceAll('window.yijian', 'window.lumaflow');
   ast(renderer);
   await fs.writeFile(rendererPath, renderer);
@@ -127,8 +142,9 @@ export async function refineLumaFlowUI(root, unpacked) {
     const filename = path.join(assets, file); await fs.writeFile(filename, softenCSS(recolorCSS(await fs.readFile(filename, 'utf8'))));
   }
   await fs.copyFile(path.join(root, 'branding/design-system.css'), path.join(assets, 'lumaflow-design-system.css'));
+  await fs.copyFile(path.join(root, 'branding/interactions.css'), path.join(assets, 'lumaflow-interactions.css'));
   const htmlPath = path.join(unpacked, 'out/renderer/index.html');
-  await fs.writeFile(htmlPath, (await fs.readFile(htmlPath, 'utf8')).replace('</head>', '<link rel="stylesheet" href="./assets/lumaflow-design-system.css"></head>'));
+  await fs.writeFile(htmlPath, (await fs.readFile(htmlPath, 'utf8')).replace('</head>', '<link rel="stylesheet" href="./assets/lumaflow-design-system.css"><link rel="stylesheet" href="./assets/lumaflow-interactions.css"></head>'));
   if (renderer.includes('yijian-mark-B2LKBwdl.png')) throw new Error('Legacy product image is still referenced');
   await fs.unlink(path.join(assets, 'yijian-mark-B2LKBwdl.png'));
   const packagePath=path.join(unpacked,'package.json'), manifest=JSON.parse(await fs.readFile(packagePath,'utf8'));

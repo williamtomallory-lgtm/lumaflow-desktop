@@ -60,13 +60,24 @@ try {
     if(name==='models') {
       const frame=page.frameLocator('iframe[title="模型与 API 设置"]'); await frame.getByRole('tab',{name:'免费模型池',exact:true}).waitFor();
       assert.equal(await frame.locator('html').evaluate(el=>getComputedStyle(el).getPropertyValue('--lf-accent').trim()),'#286044');
+      await frame.locator('body').evaluate(async element=>{await Promise.all(element.getAnimations({subtree:true}).filter(animation=>Number.isFinite(animation.effect?.getTiming().iterations)).map(animation=>animation.finished.catch(()=>{})))});
       const pool=await frame.locator('body').evaluate(inspect); report.contrastIssues.push(...pool.issues.map(item=>({view:'models-pool',...item})));report.smallText.push(...pool.small.map(item=>({view:'models-pool',...item})));
       await frame.getByRole('tab',{name:'自定义 API',exact:true}).click();assert.equal(await frame.locator('#key').inputValue(),'');
+      await frame.locator('body').evaluate(async element=>{await Promise.all(element.getAnimations({subtree:true}).filter(animation=>Number.isFinite(animation.effect?.getTiming().iterations)).map(animation=>animation.finished.catch(()=>{})))});
       const api=await frame.locator('body').evaluate(inspect); report.contrastIssues.push(...api.issues.map(item=>({view:'models-api',...item})));report.smallText.push(...api.small.map(item=>({view:'models-api',...item})));
       await page.screenshot({path:path.join(root,'verification/ui-polish-custom-api.png')});
+      const model=await frame.locator('#model').inputValue();await frame.locator('#model').fill('');await frame.locator('#save').click();await frame.locator('#model-error').waitFor();
+      const validation=await frame.locator('body').evaluate(inspect);report.views.push({name:'models-api-validation',textStyles:validation.textStyles,horizontalOverflow:validation.horizontalOverflow});report.contrastIssues.push(...validation.issues.map(item=>({view:'models-api-validation',...item})));report.smallText.push(...validation.small.map(item=>({view:'models-api-validation',...item})));
+      await frame.locator('#model').fill(model);await frame.locator('#discard').click();const confirmation=frame.getByRole('dialog',{name:'放弃未保存的连接修改',exact:true});await confirmation.waitFor();await confirmation.evaluate(async element=>{await Promise.all(element.getAnimations().map(animation=>animation.finished.catch(()=>{})))});
+      const confirmStyles=await confirmation.evaluate(inspect);report.views.push({name:'models-api-confirmation',textStyles:confirmStyles.textStyles,horizontalOverflow:confirmStyles.horizontalOverflow});report.contrastIssues.push(...confirmStyles.issues.map(item=>({view:'models-api-confirmation',...item})));report.smallText.push(...confirmStyles.small.map(item=>({view:'models-api-confirmation',...item})));
+      await confirmation.getByRole('button',{name:'放弃修改',exact:true}).click();await confirmation.waitFor({state:'hidden'});
     }
     await audit(name); assert.equal(await nav.locator('[aria-current="page"]').count(),1);
   }
+  await nav.getByRole('button',{name:'消息与回复',exact:true}).click();await page.getByRole('button',{name:'快速跳转',exact:true}).click();
+  const command=page.getByRole('dialog',{name:'快速跳转',exact:true});await command.waitFor();await audit('command-palette',command);await command.getByRole('combobox').fill('__no_page__');await audit('command-empty',command);await page.keyboard.press('Escape');await command.waitFor({state:'hidden'});
+  await nav.getByRole('button',{name:'知识库',exact:true}).click();
+  if(await page.locator('.lf-document-row').count()){await page.locator('.lf-document-row').first().getByRole('button',{name:'移除',exact:true}).click();const remove=page.getByRole('dialog',{name:'移除知识资料',exact:true});await remove.waitFor();await audit('knowledge-confirmation',remove);await page.keyboard.press('Escape');await remove.waitFor({state:'hidden'});}
   await nav.getByRole('button',{name:'运行数据',exact:true}).click();
   const actual=await page.evaluate(()=>window.lumaflow.getReport());
   assert.equal(await page.locator('.lf-report-metric').first().locator('strong').innerText(),actual.report.request_count.toLocaleString('zh-CN'));

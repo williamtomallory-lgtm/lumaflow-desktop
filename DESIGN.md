@@ -51,7 +51,19 @@
 
 ## 6. 深度与动效
 
-普通卡片无重阴影。浮层使用 `0 18px 64px #17302524`，悬浮控制条使用轻阴影。悬停和焦点过渡约 140ms；遵循 `prefers-reduced-motion`，取消非必要动画。
+普通卡片无重阴影。浮层使用 `0 18px 64px #17302524`，悬浮控制条使用轻阴影。
+
+| 交互 | 时长与方式 |
+| --- | --- |
+| 悬停、按下、焦点 | 120ms，颜色和边线过渡；按下位移至多 1px |
+| 顶层切页 | 150ms 淡入，不整页横移；立即响应操作 |
+| 侧栏选中标记 | 180ms，同一标记移动到所选行 |
+| 弹窗进入 / 退出 | 220ms / 110ms，小范围位移与透明度 |
+| 异步按钮 | 立即防重入，超过 120ms 才出现等待图标，不撑开按钮 |
+
+缓动使用 `cubic-bezier(.16,1,.3,1)` 和 `cubic-bezier(.2,0,0,1)`；旋转加载图标使用匀速。页面与浮层只动画透明度及 transform，不逐帧修改整页尺寸或模糊。遵循系统减少动态效果偏好，设置中另有“减少动态效果”，同时覆盖内嵌 API 页面。
+
+交互细则见 [docs/interaction-spec.md](docs/interaction-spec.md)。原参考库未完整提取动画时长；这里的时长是项目选择，功能性、顶层淡入和无动效路径同时参考 [Microsoft Fluent 2 Motion](https://fluent2.microsoft.design/motion)。弹窗遵循 [W3C APG Modal Dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/) 的焦点和键盘行为。
 
 ## 7. 文案与品牌
 
