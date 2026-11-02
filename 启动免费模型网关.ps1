@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 $gatewayAppRoot = $PSScriptRoot
 $gatewayReady = $false
 try {

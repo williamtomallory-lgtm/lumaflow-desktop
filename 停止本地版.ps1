@@ -1,4 +1,4 @@
-$localStopRoot = $PSScriptRoot
+﻿$localStopRoot = $PSScriptRoot
 $localAppExecutable = Join-Path $localStopRoot 'app\LumaFlow.exe'
 $localAppProcesses = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -eq $localAppExecutable })
 foreach ($localAppProcess in $localAppProcesses) { Stop-Process -Id $localAppProcess.ProcessId -Force -ErrorAction SilentlyContinue }

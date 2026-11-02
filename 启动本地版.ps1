@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 $localAppRoot = $PSScriptRoot
 New-Item -ItemType Directory -Force -Path (Join-Path $localAppRoot 'logs') | Out-Null
 if (Test-Path -LiteralPath (Join-Path $localAppRoot 'data\build-in-progress.json')) { throw 'LumaFlow 正在更新，请稍后再次启动。' }
