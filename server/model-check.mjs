@@ -6,7 +6,7 @@ export async function checkInference({ provider, mode, signal }) {
   const started = performance.now();
   let result;
   if (mode === 'vision') {
-    const png = await readFile(new URL('../verification/synthetic-chat.png', import.meta.url));
+    const png = await readFile(new URL('../branding/synthetic-chat.png', import.meta.url));
     const reply = await handleReply({ config, signal,
       requestBody: { input: [{ role: 'user', content: [
         { type: 'input_text', text: '这是人工合成的聊天界面。请识别未回复的客户问题，使用提供的营业时间回答，并返回严格决策 JSON。' },
@@ -26,3 +26,4 @@ export async function checkInference({ provider, mode, signal }) {
   return { ...result, mode, providerId: provider.id, requestedModel: provider.model,
     elapsedMs: Math.round(performance.now() - started), checkedAt: new Date().toISOString(), syntheticOnly: true, messagesSent: false };
 }
+
