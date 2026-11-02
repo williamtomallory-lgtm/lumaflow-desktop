@@ -11,6 +11,8 @@ import { checkInference } from './model-check.mjs';
 import { knowledgeChunks } from './knowledge-index.mjs';
 import { createKnowledgeService } from './knowledge-service.mjs';
 import { createTeachingService } from './teaching-service.mjs';
+import { createInboxService } from './inbox-service.mjs';
+import { messageContext } from './message-context.mjs';
 import release from '../release.mjs';
 
 const HOST = '127.0.0.1';
@@ -91,6 +93,7 @@ export function createLocalServer({ dataDirectory = path.join(rootDirectory, 'da
   const { state } = store;
   const gatewayStatus = createGatewayStatus();
   const knowledgeService = createKnowledgeService({ store, extractDocument });
+  const inboxService = createInboxService({ store });
   let teachingServicePromise;
   const getTeachingService = () => teachingServicePromise ||= createTeachingService({ dataDirectory: store.dataDirectory,
     agentExists: id => state.agents.some(agent => agent.id === id),
@@ -130,6 +133,7 @@ export function createLocalServer({ dataDirectory = path.join(rootDirectory, 'da
     const supplied = Buffer.from(authorization.startsWith('Bearer ') ? authorization.slice(7) : ''); const expected = Buffer.from(store.token);
     if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) throw fail('需要本地访问令牌', 401, 'LOCAL_AUTH_REQUIRED');
     const body = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) ? await readBody(req) : {};
+    if (p === '/local/inbox' || p.startsWith('/local/inbox/')) return ok(inboxService.handle({ pathname: p, method, query, body }));
     if (p === '/local/knowledge' || p.startsWith('/local/knowledge/') || p === '/local/teaching' || p.startsWith('/local/teaching/')) {
       const service = p.startsWith('/local/teaching') ? await getTeachingService() : knowledgeService;
       const result = await service.handle({ pathname: p, method, query, body, signal: req.localAbortSignal });
@@ -383,6 +387,8 @@ export function createLocalServer({ dataDirectory = path.join(rootDirectory, 'da
         record.model_request_id = result.local_decision?.request_id || '';
         record.conversation_title = title || String(result.local_decision?.conversation || '').slice(0, 300); record.conversation_external_id = body.local_context.conversation_external_id;
         record.incoming_summary = String(result.local_decision?.incoming_summary || '').slice(0, 1000);
+        record.message_context = messageContext(result.local_decision?.message_context);
+        record.account_label = (state.rules.find(rule => rule.platform === platform)?.self_names || []).join('、').slice(0, 300);
         record.retrieval_query = result.local_retrieval?.query || '';
         record.knowledge_sources = result.local_retrieval?.sources || [];
         record.draft_text = (result.local_decision?.contents || []).filter(item => item.type === 'text').map(item => item.text).join('\n').slice(0, 8000);

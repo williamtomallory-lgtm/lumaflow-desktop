@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { messageContext } from './message-context.mjs';
 
 const DEFAULT_PROVIDER = Object.freeze({
   id: 'freellmapi-gateway', name: '免费云端模型池 · 自动择优', baseUrl: 'http://127.0.0.1:31415/v1',
@@ -148,6 +149,7 @@ incoming_summary逐条抄本轮待承接的对方原文，无文字媒体写[图
 附件只引用清单真实resource_id，不生成URL、票据或本机路径。仅输出一个JSON对象，不要思考过程、解释或Markdown：
 {"decision":"reply","conversation":"画面中的真实会话标题","incoming_summary":"本轮待承接消息原文","contents":[{"type":"text","text":"回复草稿"},{"type":"image或file","resource_id":"清单中的ID"}]}
 或 {"decision":"no_reply","conversation":"真实标题","incoming_summary":"本轮消息原文"}。
+两种结果都可补充 message_context：{"conversation_type":"private或group或unknown","sender_names":["画面明确显示的来信发言人"],"mentioned_names":["消息中明确@的对象"]}。只根据当前聊天区识别私聊/群聊与成员，不从左侧列表或正文猜测客户身份。无法确认会话类型用unknown，无法读出成员用空数组。该信息只用于消息分类，不改变回复范围和实际发送对象。
 reply 的 contents 为1至12项，只含 text/image/file；不用附件时省略附件项。
 <agent_configuration>${JSON.stringify(selectedAgent).slice(0, 2600)}</agent_configuration>
 <reviewed_operation_references>${JSON.stringify(agent.operation_instructions || []).slice(0, 6500)}</reviewed_operation_references>
@@ -279,9 +281,10 @@ export function parseDecision(raw, { resources = [], agent } = {}) {
   if (!value || Array.isArray(value) || !['reply', 'no_reply'].includes(value.decision)) {
     throw new ModelAdapterError('模型决策必须明确为 reply 或 no_reply。', 502, 'INVALID_DECISION');
   }
-  const allowed = new Set(['decision', 'conversation', 'incoming_summary', 'contents']);
+  const allowed = new Set(['decision', 'conversation', 'incoming_summary', 'contents', 'message_context']);
   if (Object.keys(value).some((key) => !allowed.has(key))) throw new ModelAdapterError('模型决策包含约定外字段，已阻止。', 502, 'INVALID_DECISION');
   const result = { decision: value.decision, conversation: clean(value.conversation, 300), incoming_summary: clean(value.incoming_summary, 1000) };
+  if (value.message_context !== undefined) { try { result.message_context = messageContext(value.message_context); } catch { throw new ModelAdapterError('模型返回的消息归属信息无效。', 502, 'INVALID_DECISION'); } }
   if (value.decision === 'no_reply') {
     if (value.contents != null && (!Array.isArray(value.contents) || value.contents.length)) throw new ModelAdapterError('no_reply 不能附带发送内容。', 502, 'INVALID_DECISION');
     return result;

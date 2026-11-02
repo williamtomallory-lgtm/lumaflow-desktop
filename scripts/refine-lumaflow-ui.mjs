@@ -47,6 +47,12 @@ export async function refineLumaFlowUI(root, unpacked) {
   let renderer = await fs.readFile(rendererPath, 'utf8');
   if (!renderer.includes('createWorkspaceFeatures(reactExports, window.yijian)')) throw new Error('Workspace portal bridge changed');
   renderer = renderer.replace('createWorkspaceFeatures(reactExports, window.yijian)', 'createWorkspaceFeatures(reactExports, window.yijian, reactDomExports.createPortal)');
+  if (!renderer.includes('runtimePage:jsxRuntimeExports.jsx(RuntimeChat,{onRuntimeState:setUnifiedRuntime})')) throw new Error('Message workspace boundary changed');
+  renderer = renderer.replace('runtimePage:jsxRuntimeExports.jsx(RuntimeChat,{onRuntimeState:setUnifiedRuntime})', "runtimePage:jsxRuntimeExports.jsx(lumaFeatures().MessageWorkspace,{isActive:section==='chat',children:jsxRuntimeExports.jsx(RuntimeChat,{onRuntimeState:setUnifiedRuntime})})");
+  const archive = ast(renderer).program.body.find(node => node.type === 'FunctionDeclaration' && node.id.name === 'ArchivePanel');
+  if (!archive) throw new Error('Archive workspace boundary changed');
+  renderer = apply(renderer,[{start:archive.id.start,end:archive.id.end,value:'LegacyArchivePanel'}]);
+  renderer += "\nfunction ArchivePanel(props){return jsxRuntimeExports.jsx(lumaFeatures().ArchiveWorkspace,{...props,children:jsxRuntimeExports.jsx(LegacyArchivePanel,props)});}\n";
   const changes = [], found = new Set();
   for (const node of ast(renderer).program.body) {
     if (node.type !== 'FunctionDeclaration') continue;
@@ -143,8 +149,9 @@ export async function refineLumaFlowUI(root, unpacked) {
   }
   await fs.copyFile(path.join(root, 'branding/design-system.css'), path.join(assets, 'lumaflow-design-system.css'));
   await fs.copyFile(path.join(root, 'branding/interactions.css'), path.join(assets, 'lumaflow-interactions.css'));
+  await fs.copyFile(path.join(root, 'branding/hosting.css'), path.join(assets, 'lumaflow-hosting.css'));
   const htmlPath = path.join(unpacked, 'out/renderer/index.html');
-  await fs.writeFile(htmlPath, (await fs.readFile(htmlPath, 'utf8')).replace('</head>', '<link rel="stylesheet" href="./assets/lumaflow-design-system.css"><link rel="stylesheet" href="./assets/lumaflow-interactions.css"></head>'));
+  await fs.writeFile(htmlPath, (await fs.readFile(htmlPath, 'utf8')).replace('</head>', '<link rel="stylesheet" href="./assets/lumaflow-design-system.css"><link rel="stylesheet" href="./assets/lumaflow-interactions.css"><link rel="stylesheet" href="./assets/lumaflow-hosting.css"></head>'));
   if (renderer.includes('yijian-mark-B2LKBwdl.png')) throw new Error('Legacy product image is still referenced');
   await fs.unlink(path.join(assets, 'yijian-mark-B2LKBwdl.png'));
   const packagePath=path.join(unpacked,'package.json'), manifest=JSON.parse(await fs.readFile(packagePath,'utf8'));

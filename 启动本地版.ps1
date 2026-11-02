@@ -3,6 +3,7 @@ $localAppRoot = $PSScriptRoot
 New-Item -ItemType Directory -Force -Path (Join-Path $localAppRoot 'logs') | Out-Null
 if (Test-Path -LiteralPath (Join-Path $localAppRoot 'data\build-in-progress.json')) { throw 'LumaFlow 正在更新，请稍后再次启动。' }
 $localNode = $env:LUMAFLOW_NODE
+if (-not $localNode -and (Test-Path -LiteralPath (Join-Path $localAppRoot 'runtime\node.exe'))) { $localNode = Join-Path $localAppRoot 'runtime\node.exe' }
 if (-not $localNode) {
     $localNodeCommand = Get-Command node -ErrorAction SilentlyContinue
     if ($localNodeCommand) { $localNode = $localNodeCommand.Source }

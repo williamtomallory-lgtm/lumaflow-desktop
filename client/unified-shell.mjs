@@ -2,16 +2,17 @@ import release from '../release.mjs';
 import { animate, reducedMotion } from './interaction-core.mjs';
 
 export function createUnifiedComponents(ui) {
-  const { React, h, api, unwrap, Button, Icon, InteractionToolbar, AppearanceSettings } = ui;
+  const { React, h, api, unwrap, Button, Icon, InteractionToolbar, AppearanceSettings, BackgroundTrigger, BackgroundSettings, useBackground } = ui;
   const labels = { chat: '消息与回复', platforms: '平台设置', agents: 'Agent', knowledge: '知识库', tasks: '任务', imports: '聊天整理', reports: '运行数据', plan: '模型与 API', system: '设置' };
   const platforms = { wechat: '微信', wecom: '企业微信', qq: 'QQ', whatsapp: 'WhatsApp' };
   function SidebarBrand() {
     return h('div', { className: 'lf-sidebar-brand' }, h('img', { src: new URL('../lumaflow-wordmark.svg', import.meta.url).href, alt: 'LumaFlow' }), h('span', null, '微信接待工作空间 · ' + release.label));
   }
   function WorkspaceHeader({ section, runtime, onChat }) {
+    const { state: background } = useBackground();
     const state = !runtime?.ready ? '正在读取状态' : runtime.error ? '需要处理' : runtime.running ? runtime.pending ? '有回复待确认' : '正在运行' : '未启动';
     return h('header', { className: 'lf-workspace-header' }, h('div', { className: 'lf-breadcrumb' }, h('span', null, '工作空间'), h('i', null, '/'), h('strong', null, labels[section] || '工作台')),
-      h('div', { className: 'lf-header-actions' }, h(InteractionToolbar, { section }), h('span', { className: 'lf-runtime-chip ' + (runtime?.running ? 'running' : '') + (runtime?.error ? ' error' : '') }, h('i'), (platforms[runtime?.platform] || '微信') + ' · ' + state),
+      h('div', { className: 'lf-header-actions' }, h(InteractionToolbar, { section }), ['chat','imports'].includes(section) ? h(Button, { className: 'lf-inbox-trigger', 'aria-label': '会话分类', title: '按客户与群聊查看消息', onClick: () => window.dispatchEvent(new CustomEvent('lf:inbox-toggle', { detail: { page: section } })) }, h(Icon, { name: 'archive', size: 17 }), h('span', null, '会话分类')) : null, h(BackgroundTrigger), h('span', { className: 'lf-runtime-chip ' + (runtime?.running ? 'running' : '') + (runtime?.error ? ' error' : ''), title: '窗口检测与托管运行分别记录；已打开不代表已登录或已启动托管。' }, h('i'), (platforms[runtime?.platform] || '微信') + ' · ' + (background?.connection?.label || '检测中'), h('b', { className: 'lf-hosting-state' }, state)),
         section !== 'chat' ? h(Button, { onClick: onChat }, runtime?.pending ? '查看待确认回复' : '返回消息') : null));
   }
   function PersistentPages({ section, runtimePage, children }) {
@@ -75,6 +76,7 @@ export function createUnifiedComponents(ui) {
         h('div', { className: 'lf-settings-update' }, h('div', null, h('strong', null, '当前版本 ' + release.label), h('p', null, '版本号 ' + release.version + ' · Windows 桌面版'), h('p', { className: 'lf-settings-note' }, '从私有仓库发布页查看并下载更新，当前版本不会自动下载安装。')),
           h('div', { className: 'lf-settings-actions' }, h(Button, { disabled: checking || updateState?.phase === 'checking', onClick: check }, checking ? '检查中…' : '检查更新'), h(Button, { primary: true, onClick: openReleases }, '查看发布版本')))),
       h(AppearanceSettings),
+      h(BackgroundSettings),
       notice ? h('p', { role: 'status', className: 'lf-notice' }, notice) : null,
       error ? h('p', { role: 'alert', className: 'lf-error' }, error) : null);
   }

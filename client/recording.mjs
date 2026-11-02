@@ -3,7 +3,7 @@ export function createRecorder(ui) {
   let state = { phase: 'idle', elapsed: 0, steps: 0, paused: false, message: '' };
   let session = null;
   const listeners = new Set();
-  const notify = patch => { state = { ...state, ...patch }; for (const listener of listeners) listener(state); };
+  const notify = patch => { state = { ...state, ...patch }; if (patch.phase && api.localBackgroundRecording) void api.localBackgroundRecording(state.phase !== 'idle').catch(() => {}); for (const listener of listeners) listener(state); };
   const elapsed = () => session ? Math.max(0, (session.pausedAt || performance.now()) - session.startedAt - session.pauseDuration) : 0;
   const cleanupCapture = current => {
     clearInterval(current.timer); document.removeEventListener('click', current.onClick, true);
@@ -32,6 +32,7 @@ export function createRecorder(ui) {
     notify({ phase: 'preparing', elapsed: 0, steps: 0, message: '等待选择的录制画面…' });
     let stream;
     try {
+      if (api.localBackgroundRecording) await api.localBackgroundRecording(true);
       if (options.mode !== 'manual') {
         unwrap(await api.localTeachingSelectSource(options.sourceId));
         stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 10, max: 15 }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });

@@ -18,7 +18,7 @@ export function installWorkspace({ root, server, token, openWorkspace, release, 
   });
   async function request(route, method = 'GET', body) {
     const url = new URL(route, server);
-    if (url.origin !== server || !/^\/local\/(?:knowledge|teaching)(?:\/|$)/.test(url.pathname) || /\.\.|\\/.test(route)) throw new Error('本机接口地址无效');
+    if (url.origin !== server || !/^\/local\/(?:knowledge|teaching|inbox)(?:\/|$)/.test(url.pathname) || /\.\.|\\/.test(route)) throw new Error('本机接口地址无效');
     return fetch(url, { method, redirect: 'error', headers: { authorization: 'Bearer ' + token, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(210000) });
   }

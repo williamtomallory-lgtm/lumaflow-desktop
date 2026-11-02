@@ -8,6 +8,7 @@ import { installWorkspaceFeatures } from './install-workspace-features.mjs';
 import { installUnifiedShell } from './install-unified-shell.mjs';
 import { refineLumaFlowUI } from './refine-lumaflow-ui.mjs';
 import { stampWindows } from './stamp-windows.mjs';
+import { installBackgroundFeature } from './install-desktop-background.mjs';
 import release from '../release.mjs';
 
 let asar;
@@ -211,6 +212,7 @@ await brandLumaFlow(root, unpacked);
 await installWorkspaceFeatures(root, unpacked);
 await installUnifiedShell(root, unpacked);
 await refineLumaFlowUI(root, unpacked);
+await installBackgroundFeature(root, unpacked);
 const sourceExecutable = path.join(destination, '一见AI.exe'), localExecutable = path.join(destination, 'LumaFlow.exe');
 const existingExecutable = await fs.readFile(localExecutable).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
 const sourceExecutableBytes = await fs.readFile(sourceExecutable);

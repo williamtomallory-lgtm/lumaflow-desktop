@@ -1,6 +1,6 @@
 {
   "name": "lumaflow-desktop",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "type": "module",
   "description": "LumaFlow single-window desktop workspace and local cloud-model service",
@@ -12,6 +12,7 @@
     "build:local": "node scripts/build-local.mjs",
     "verify:ui": "node scripts/verify-ui.mjs",
     "verify:interactions": "node scripts/verify-interactions.mjs",
+    "verify:hosting": "node scripts/verify-hosting.mjs",
     "start:server": "node server/app-server.mjs"
   },
   "devDependencies": {
