@@ -26,6 +26,14 @@ const hash = createHash('sha256').update(await fs.readFile(originalAsar)).digest
 if (hash !== expected) throw new Error('Original application version does not match the reviewed 1.0.45 artifact.');
 const destination = path.join(root, 'app');
 if (process.platform === 'win32') {
+  const runtimeDirectory = path.join(root, 'runtime');
+  await fs.mkdir(runtimeDirectory, { recursive: true });
+  const bundledNode = path.join(runtimeDirectory, 'node.exe');
+  if (path.resolve(process.execPath).toLowerCase() !== bundledNode.toLowerCase()) await fs.copyFile(process.execPath, bundledNode);
+  const license = path.join(path.dirname(process.execPath), 'LICENSE');
+  if (license !== path.join(runtimeDirectory, 'LICENSE')) await fs.copyFile(license, path.join(runtimeDirectory, 'LICENSE')).catch(error => { if (error.code !== 'ENOENT') throw error; });
+}
+if (process.platform === 'win32') {
   const { stdout } = await promisify(execFile)('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "@(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -eq $env:LUMAFLOW_BUILD_TARGET }).Count"], { env: { ...process.env, LUMAFLOW_BUILD_TARGET: path.join(destination, 'LumaFlow.exe') }, windowsHide: true, timeout: 15000 });
   if (Number(stdout.trim()) > 0) throw new Error('请先关闭 LumaFlow 并保存未完成内容，再重新构建。');
 }
@@ -94,7 +102,7 @@ main = once(main, 'app.setAsDefaultProtocolClient("yijian-import");', '// Origin
 main = once(main, 'const baseUrl = "https://yijian.bh-chatgpt.com";', 'const baseUrl = LOCAL_SERVER;', 'local API base');
 main = once(main, 'const configuredServiceUrl = process.env.YIJIAN_API_SERVER_URL?.trim();', 'const configuredServiceUrl = LOCAL_SERVER;', 'local API lock');
 main = once(main, '    this.expectedExit = false;\n    const child = spawn(', '    this.expectedExit = false;\n    nodeFs.mkdirSync(this.options.workingDirectory, { recursive: true });\n    const child = spawn(', 'bridge working directory');
-main = once(main, '    executablePath: sidecarPath(process.platform),', `    executablePath: process.platform === 'win32' ? ${JSON.stringify(process.execPath)} : sidecarPath(process.platform),
+main = once(main, '    executablePath: sidecarPath(process.platform),', `    executablePath: process.platform === 'win32' ? (process.env.LUMAFLOW_NODE || (nodeFs.existsSync(path.join(LOCAL_ROOT, 'runtime', 'node.exe')) ? path.join(LOCAL_ROOT, 'runtime', 'node.exe') : 'node.exe')) : sidecarPath(process.platform),
     ...(process.platform === 'win32' ? { executableArguments: [path.join(process.resourcesPath, 'native', 'win32-local', 'bridge.cjs')] } : {}),`, 'source bridge runtime');
 main = once(main, '          YIJIAN_BRIDGE_PLATFORM: this.options.platform,', '          NODE_PATH: path.join(process.resourcesPath, "app", "node_modules"),\n          YIJIAN_BRIDGE_PLATFORM: this.options.platform,', 'bridge dependencies');
 const proxyStart = main.indexOf('  async forwardNativeRequest(');
