@@ -11,7 +11,7 @@ export async function installWorkspaceFeatures(root, unpacked) {
   const destination = path.join(assets, 'lf-workspace');
   await fs.mkdir(destination, { recursive: true });
   await fs.copyFile(path.join(root, 'release.mjs'), path.join(assets, 'release.mjs'));
-  for (const name of ['ui.mjs', 'interaction-core.mjs', 'interactions.mjs', 'background-panel.mjs', 'message-workspace.mjs', 'archive-workspace.mjs', 'recording.mjs', 'knowledge-panel.mjs', 'teaching-panel.mjs', 'reports-panel.mjs', 'workspace.mjs', 'workspace.css', 'unified-shell.mjs', 'unified.css']) await fs.copyFile(path.join(source, name), path.join(destination, name));
+  for (const name of ['ui.mjs', 'interaction-core.mjs', 'interactions.mjs', 'background-panel.mjs', 'message-workspace.mjs', 'side-chats.mjs', 'archive-workspace.mjs', 'recording.mjs', 'knowledge-panel.mjs', 'teaching-panel.mjs', 'reports-panel.mjs', 'workspace.mjs', 'workspace.css', 'unified-shell.mjs', 'unified.css']) await fs.copyFile(path.join(source, name), path.join(destination, name));
   await fs.copyFile(path.join(source, 'main-workspace.mjs'), path.join(unpacked, 'out/main/lumaflow-workspace.mjs'));
   const mainPath = path.join(unpacked, 'out/main/index.js');
   let main = await fs.readFile(mainPath, 'utf8');

@@ -29,7 +29,11 @@ if (process.platform === 'win32') {
   const runtimeDirectory = path.join(root, 'runtime');
   await fs.mkdir(runtimeDirectory, { recursive: true });
   const bundledNode = path.join(runtimeDirectory, 'node.exe');
-  if (path.resolve(process.execPath).toLowerCase() !== bundledNode.toLowerCase()) await fs.copyFile(process.execPath, bundledNode);
+  if (path.resolve(process.execPath).toLowerCase() !== bundledNode.toLowerCase()) {
+    const sourceNodeHash = createHash('sha256').update(await fs.readFile(process.execPath)).digest('hex');
+    const installedNodeHash = await fs.readFile(bundledNode).then(bytes => createHash('sha256').update(bytes).digest('hex')).catch(error => { if (error.code === 'ENOENT') return ''; throw error; });
+    if (sourceNodeHash !== installedNodeHash) await fs.copyFile(process.execPath, bundledNode);
+  }
   const license = path.join(path.dirname(process.execPath), 'LICENSE');
   if (license !== path.join(runtimeDirectory, 'LICENSE')) await fs.copyFile(license, path.join(runtimeDirectory, 'LICENSE')).catch(error => { if (error.code !== 'ENOENT') throw error; });
 }

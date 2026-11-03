@@ -13,6 +13,7 @@ import { createKnowledgeService } from './knowledge-service.mjs';
 import { createTeachingService } from './teaching-service.mjs';
 import { createInboxService } from './inbox-service.mjs';
 import { messageContext } from './message-context.mjs';
+import { createLocalChatsService } from './local-chats-service.mjs';
 import release from '../release.mjs';
 
 const HOST = '127.0.0.1';
@@ -94,6 +95,10 @@ export function createLocalServer({ dataDirectory = path.join(rootDirectory, 'da
   const gatewayStatus = createGatewayStatus();
   const knowledgeService = createKnowledgeService({ store, extractDocument });
   const inboxService = createInboxService({ store });
+  const localChatsService = createLocalChatsService({ store, generate: async (messages, signal) => {
+    const { generateText } = await import('./model-adapter.mjs');
+    return generateText({ config: state.config, signal, system: '你是 LumaFlow 的对话助手。依据用户提供的信息准确回答。此对话独立于微信接待，不执行外部操作，不声称已发送消息或修改外部系统。', prompt: messages.map(message => (message.role === 'user' ? '用户' : '助手') + '：' + message.text).join('\n\n') });
+  } });
   let teachingServicePromise;
   const getTeachingService = () => teachingServicePromise ||= createTeachingService({ dataDirectory: store.dataDirectory,
     agentExists: id => state.agents.some(agent => agent.id === id),
@@ -134,6 +139,7 @@ export function createLocalServer({ dataDirectory = path.join(rootDirectory, 'da
     if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) throw fail('需要本地访问令牌', 401, 'LOCAL_AUTH_REQUIRED');
     const body = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) ? await readBody(req) : {};
     if (p === '/local/inbox' || p.startsWith('/local/inbox/')) return ok(inboxService.handle({ pathname: p, method, query, body }));
+    if (p === '/local/chats' || p.startsWith('/local/chats/')) return ok(await localChatsService.handle({ pathname: p, method, body, signal: req.localAbortSignal }));
     if (p === '/local/knowledge' || p.startsWith('/local/knowledge/') || p === '/local/teaching' || p.startsWith('/local/teaching/')) {
       const service = p.startsWith('/local/teaching') ? await getTeachingService() : knowledgeService;
       const result = await service.handle({ pathname: p, method, query, body, signal: req.localAbortSignal });

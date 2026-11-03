@@ -48,7 +48,13 @@ export async function refineLumaFlowUI(root, unpacked) {
   if (!renderer.includes('createWorkspaceFeatures(reactExports, window.yijian)')) throw new Error('Workspace portal bridge changed');
   renderer = renderer.replace('createWorkspaceFeatures(reactExports, window.yijian)', 'createWorkspaceFeatures(reactExports, window.yijian, reactDomExports.createPortal)');
   if (!renderer.includes('runtimePage:jsxRuntimeExports.jsx(RuntimeChat,{onRuntimeState:setUnifiedRuntime})')) throw new Error('Message workspace boundary changed');
-  renderer = renderer.replace('runtimePage:jsxRuntimeExports.jsx(RuntimeChat,{onRuntimeState:setUnifiedRuntime})', "runtimePage:jsxRuntimeExports.jsx(lumaFeatures().MessageWorkspace,{isActive:section==='chat',children:jsxRuntimeExports.jsx(RuntimeChat,{onRuntimeState:setUnifiedRuntime})})");
+  renderer = renderer.replace('runtimePage:jsxRuntimeExports.jsx(RuntimeChat,{onRuntimeState:setUnifiedRuntime})', "runtimePage:jsxRuntimeExports.jsx(lumaFeatures().SideChatWorkspace,{isActive:section==='chat',children:jsxRuntimeExports.jsx(RuntimeChat,{onRuntimeState:setUnifiedRuntime})})");
+  const incomingAnchor = 'className: "incoming-stack", children:';
+  if (!renderer.includes(incomingAnchor)) throw new Error('Reply source anchor changed');
+  renderer = renderer.replace(incomingAnchor, 'className: "incoming-stack", id: "lf-incoming-" + entry.id, children:');
+  const replyAnchor = 'className: "outgoing-bubble", children: /* @__PURE__ */ jsxRuntimeExports.jsx(ReplyContents, { contents: entry.contents })';
+  if (!renderer.includes(replyAnchor)) throw new Error('Reply reference boundary changed');
+  renderer = renderer.replace(replyAnchor, 'className: "outgoing-bubble", children: jsxRuntimeExports.jsxs(reactExports.Fragment,{children:[jsxRuntimeExports.jsx(lumaFeatures().ReplyReference,{entry}),jsxRuntimeExports.jsx(ReplyContents,{contents:entry.contents})]})');
   const archive = ast(renderer).program.body.find(node => node.type === 'FunctionDeclaration' && node.id.name === 'ArchivePanel');
   if (!archive) throw new Error('Archive workspace boundary changed');
   renderer = apply(renderer,[{start:archive.id.start,end:archive.id.end,value:'LegacyArchivePanel'}]);

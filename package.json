@@ -13,6 +13,7 @@
     "verify:ui": "node scripts/verify-ui.mjs",
     "verify:interactions": "node scripts/verify-interactions.mjs",
     "verify:hosting": "node scripts/verify-hosting.mjs",
+    "verify:side-chats": "node scripts/verify-side-chats.mjs",
     "start:server": "node server/app-server.mjs"
   },
   "devDependencies": {
