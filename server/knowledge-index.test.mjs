@@ -27,3 +27,27 @@ test('customer-specific orders require the active conversation to match during a
   assert.equal(search(1, '合成客户甲样品', 10, { customerContext: '其他客户' }).length, 0);
   assert.equal(search(1, '样品', 10, { customerContext: '合成客户甲' }).length, 1);
 });
+
+test('exact model codes reject near matches, generic filename hits and unsupported questions', () => {
+  const search = createKnowledgeSearch({ knowledge: [{ id: 1, agent_id: 1, sha256: 'a', updated_at: 1, extraction_status: 'ready', file_name: 'A120 产品规格.xlsx', chunks: [
+    { text: '型号A120 功率30W 暖白光', product_model: 'A120' }, { text: '型号A1200 功率20W', product_model: 'A1200' }, { text: '无关项目订单' },
+  ] }] });
+  assert.equal(search(1, 'A120 的功率').length, 1);
+  assert.equal(search(1, 'A999 的功率').length, 0);
+  assert.equal(search(1, 'A120与A1200比较').length, 2);
+  assert.equal(search(1, '火星专用地板').length, 0);
+  assert.equal(search(1, '你好谢谢').length, 0);
+  assert.equal(search(1, '暖光')[0].product_model, 'A120');
+  assert.equal(search(1, '3000K').length, 0); // Do not invent a numeric color temperature from a warm-light label.
+});
+
+test('cached results invalidate after reindex, deletion and customer-scope changes without sharing across agents', () => {
+  const doc = { id: 1, agent_id: 1, sha256: 'a', updated_at: 1, extraction_status: 'ready', file_name: '说明.txt', chunks: [{ text: '轨道灯 灯体铝材' }] };
+  const state = { knowledge: [doc] }, search = createKnowledgeSearch(state);
+  assert.equal(search(1, '轨道灯').length, 1); assert.equal(search(2, '轨道灯').length, 0);
+  const cached = search(1, '轨道灯'); cached[0].text = '不能改写缓存'; assert.match(search(1, '轨道灯')[0].text, /铝材/);
+  doc.customer_scope = '客户甲'; assert.equal(search(1, '轨道灯', 4, { customerContext: '客户甲乙' }).length, 0);
+  assert.equal(search(1, '轨道灯', 4, { customerContext: '客户甲' }).length, 1);
+  doc.customer_scope = ''; doc.chunks = [{ text: '筒灯 嵌入式' }]; assert.equal(search(1, '轨道灯').length, 0);
+  assert.equal(search(1, '筒灯').length, 1); state.knowledge = []; assert.equal(search(1, '筒灯').length, 0);
+});

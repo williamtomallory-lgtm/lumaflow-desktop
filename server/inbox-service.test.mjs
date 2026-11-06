@@ -11,6 +11,41 @@ import http from 'node:http';
 
 const record = (id, values = {}) => ({ id, model_request_id: id, platform: 'wechat', account_label: '接待A', conversation_title: '客户同名', incoming_summary: '合成来信', draft_text: '合成草稿', decision: 'reply', occurred_at: 100, message_context: { conversation_type: 'private', sender_names: ['发言人A'], mentioned_names: [] }, ...values });
 const service = requests => createInboxService({ store: { state: { requests, executions: [] }, save() {} } });
+
+test('one contact keeps all reception records when account, visual identity and classification become available', () => {
+  const records = [
+    record('old', { account_label: '', conversation_external_id: 'same-header', message_context: undefined, occurred_at: 90 }),
+    record('title-only', { message_context: undefined, occurred_at: 100 }),
+    record('identified', { conversation_external_id: 'same-header', occurred_at: 110 }),
+    record('later', { conversation_external_id: 'same-header', message_context: undefined, occurred_at: 120 }),
+  ];
+  const state = { requests: records, executions: [{ request_id: 'identified', result: 'sent' }], conversationLabels: { [conversationIdentity(records[2])]: { customerName: '已关联公司', kind: 'private', updatedAt: 10 } } };
+  const original = JSON.stringify(records), inbox = createInboxService({ store: { state, save() {} } });
+  const [row] = inbox.conversations(); assert.equal(inbox.conversations().length, 1);
+  assert.equal(row.id, conversationIdentity(records[0])); assert.equal(row.accountLabel, '接待A');
+  assert.equal(row.kind, 'private'); assert.equal(row.customerName, '已关联公司');
+  assert.deepEqual(row.records.map(item => item.id), ['old', 'title-only', 'identified', 'later']);
+  assert.equal(row.records[2].replyState, 'sent'); assert.equal(JSON.stringify(records), original);
+  const get = alias => inbox.handle({ pathname: '/local/inbox/' + alias, method: 'GET', query: new URLSearchParams() });
+  assert.equal(get(conversationIdentity(records[2])).totalRecords, 4);
+  inbox.handle({ pathname: '/local/inbox/' + row.id, method: 'DELETE', query: new URLSearchParams(), body: { recordId: 'title-only' } });
+  assert.equal(get(row.id).totalRecords, 3);
+  inbox.handle({ pathname: '/local/inbox/' + row.id, method: 'DELETE', query: new URLSearchParams(), body: { deleteVersion: get(row.id).conversation.deleteVersion } });
+  assert.equal(state.requests.length, 0); assert.equal(state.executions.length, 0); assert.deepEqual(state.conversationLabels, {});
+});
+
+test('ambiguous missing accounts or same-name identities stay separate', () => {
+  const records = [record('a', { conversation_external_id: 'same' }), record('b', { conversation_external_id: 'same', account_label: '接待B' }), record('unknown', { conversation_external_id: 'same', account_label: '' })];
+  assert.equal(service(records).conversations().length, 3);
+  assert.equal(service([record('title'), record('one', { conversation_external_id: 'one' }), record('two', { conversation_external_id: 'two' })]).conversations().length, 3);
+});
+
+test('unknown-to-private classification and group member count changes do not split an unambiguous title', () => {
+  assert.equal(service([record('old', { message_context: undefined }), record('known')]).conversations().length, 1);
+  const group = { conversation_type: 'group', sender_names: [], mentioned_names: [] };
+  const rows = service([record('g1', { conversation_title: '项目群 (8)', message_context: group }), record('g2', { conversation_title: '项目群（9）', message_context: group })]).conversations();
+  assert.equal(rows.length, 1); assert.equal(rows[0].records.length, 2);
+});
 test('message context preserves observed authors and mentions and cannot add execution commands', () => {
   const base = { decision: 'no_reply', conversation: '合成群', incoming_summary: '@客服 你好', message_context: { conversation_type: 'group', sender_names: ['A', 'A'], mentioned_names: ['客服'] } };
   const result = parseDecision(JSON.stringify(base)); assert.deepEqual(result.message_context.sender_names, ['A']); assert.equal(result.message_context.conversation_type, 'group');

@@ -54,7 +54,7 @@ export async function refineLumaFlowUI(root, unpacked) {
   renderer = renderer.replace(incomingAnchor, 'className: "incoming-stack", id: "lf-incoming-" + entry.id, children:');
   const replyAnchor = 'className: "outgoing-bubble", children: /* @__PURE__ */ jsxRuntimeExports.jsx(ReplyContents, { contents: entry.contents })';
   if (!renderer.includes(replyAnchor)) throw new Error('Reply reference boundary changed');
-  renderer = renderer.replace(replyAnchor, 'className: "outgoing-bubble", children: jsxRuntimeExports.jsxs(reactExports.Fragment,{children:[jsxRuntimeExports.jsx(lumaFeatures().ReplyReference,{entry}),jsxRuntimeExports.jsx(ReplyContents,{contents:entry.contents})]})');
+  renderer = renderer.replace(replyAnchor, 'className: "outgoing-bubble", children: jsxRuntimeExports.jsxs(reactExports.Fragment,{children:[jsxRuntimeExports.jsx(lumaFeatures().ReplyReference,{entry}),jsxRuntimeExports.jsx(ReplyContents,{contents:entry.contents}),jsxRuntimeExports.jsx(LumaDraftReason,{entry})]})');
   const archive = ast(renderer).program.body.find(node => node.type === 'FunctionDeclaration' && node.id.name === 'ArchivePanel');
   if (!archive) throw new Error('Archive workspace boundary changed');
   renderer = apply(renderer,[{start:archive.id.start,end:archive.id.end,value:'LegacyArchivePanel'}]);

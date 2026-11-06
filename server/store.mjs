@@ -3,6 +3,8 @@ import path from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { createKnowledgeSearch } from './knowledge-index.mjs';
+import { migrateReceptionDefaults } from './reception-defaults.mjs';
+import { createDailyMessageHistory } from './message-history.mjs';
 
 export const platforms = ['wechat', 'wecom', 'qq', 'whatsapp'];
 export const now = () => Math.floor(Date.now() / 1000);
@@ -56,12 +58,18 @@ export function createStore(directory = path.join(rootDirectory, 'data')) {
       knowledge: [], resources: [], memories: [], tasks: [], requests: [], executions: [], debugEvents: [],
     };
   }
+  const messageHistory = createDailyMessageHistory(dataDirectory);
+  let messageHistoryError = '';
+  const syncMessageHistory = () => { try { messageHistory.sync(state); messageHistoryError = ''; } catch { messageHistoryError = '每日消息记录暂未写入，将在下次保存时重试。'; } };
   const save = () => {
     const temporary = `${statePath}.${process.pid}.${randomUUID()}.tmp`;
     writeFileSync(temporary, JSON.stringify(state, null, 2), { mode: 0o600 });
     renameSync(temporary, statePath);
+    syncMessageHistory();
   };
-  if (!existsSync(statePath) || interruptedTasksRecovered) save();
+  const defaultsMigrated=migrateReceptionDefaults(state);
+  if (!existsSync(statePath) || interruptedTasksRecovered || defaultsMigrated) save();
+  else syncMessageHistory();
   const nextId = () => state.nextId++;
   const hydrateAgent = (agent, platform = agent.supported_platforms[0]) => ({
     ...agent, style: normalizeStyle(agent.style), platform, selected: state.selectedAgents[platform] === agent.id,
@@ -76,7 +84,7 @@ export function createStore(directory = path.join(rootDirectory, 'data')) {
   };
   const searchKnowledge = createKnowledgeSearch(state);
   const report = () => {
-    const requests = state.requests;
+    const requests = state.requests.filter(record=>!record.observed_only);
     const latencies = requests.map(r => r.latency_ms).filter(Number.isFinite).sort((a, b) => a - b);
     const outcome = e => String(e.status || e.outcome || e.result || e.execution_status || '').toLowerCase();
     return {
@@ -92,5 +100,6 @@ export function createStore(directory = path.join(rootDirectory, 'data')) {
       points_used: 0, platform_requests: Object.fromEntries(platforms.map(p => [p, requests.filter(r => r.platform === p).length])),
     };
   };
-  return { state, save, nextId, hydrateAgent, listAgents, selectedAgent, searchKnowledge, report, token, tokenPath, dataDirectory, statePath };
+  return { state, save, nextId, hydrateAgent, listAgents, selectedAgent, searchKnowledge, report, token, tokenPath, dataDirectory, statePath,
+    messageHistoryStatus: () => ({ ...messageHistory.status(), error: messageHistoryError }), syncMessageHistory };
 }

@@ -1,0 +1,60 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { createLocalServer } from '../server/app-server.mjs';
+import { createKnowledgeSearch } from '../server/knowledge-index.mjs';
+
+const root = path.resolve(import.meta.dirname, '..'), require = createRequire(import.meta.url);
+const { _electron } = require(require.resolve('playwright-core', { paths: [root, path.resolve(root, '../rea-runtime')] }));
+await fs.mkdir(path.join(root, 'verification'), { recursive: true });
+const directory = await fs.mkdtemp(path.join(root, 'verification/reception-'));
+const service = createLocalServer({ dataDirectory: path.join(directory, 'data') });
+const report = { status: 'FAIL', syntheticDataOnly: true, realWechatMessagesSent: 0, checks: [] }, errors = [];
+let app, page;
+try {
+  await service.listen(); // Fails if a real service is active; never stops or replaces it.
+  const env = { ...process.env, YIJIAN_LOCAL_TOKEN: service.store.token, LUMAFLOW_TEST_PROFILE: path.join(directory, 'profile') }; delete env.ELECTRON_RUN_AS_NODE;
+  app = await _electron.launch({ executablePath: path.join(root, 'app/LumaFlow.exe'), env, timeout: 30000 });
+  page = await app.firstWindow(); page.setDefaultTimeout(15000); page.on('pageerror', error => errors.push(error.message));
+  const nav = page.locator('.settings-nav'); await nav.getByRole('button', { name: 'Agent', exact: true }).click();
+  await page.locator('.desktop-agent-row').first().getByRole('button', { name: '设置', exact: true }).click();
+  const panel = page.getByRole('region', { name: '接待身份与收款设置' });
+  await panel.getByLabel('代表哪家商家工作').fill('合成灯具商家');
+  await panel.getByLabel('对外接待身份').fill('灯具顾问');
+  await panel.getByLabel('说话口吻').fill('简洁，使用我们这边的口吻。');
+  await panel.getByLabel('补充接待要求').fill('先按客户型号查找原文，不确定时核实。');
+  await panel.getByLabel('客户明确准备付款时，发送以下收款截图').check();
+  await panel.getByRole('button', { name: '保存接待设置', exact: true }).click();
+  await panel.getByRole('alert').filter({ hasText: '收款截图' }).waitFor();
+  assert.equal(service.store.state.agents[0].reply_policy, undefined);
+  report.checks.push('Missing payment image cannot be enabled or persisted');
+  await panel.locator('input[type=file]').setInputFiles({ name: 'synthetic-payment.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jf1kAAAAASUVORK5CYII=', 'base64') });
+  await panel.getByText('截图已上传，保存设置后使用。', { exact: true }).waitFor();
+  await panel.getByLabel('发图时的配文').fill('这是我们已核对的收款信息，完成后我们核实到账。');
+  await panel.getByRole('button', { name: '保存接待设置', exact: true }).click();
+  await panel.getByText('接待身份、回复要求和收款截图设置已保存。', { exact: true }).waitFor();
+  assert.equal(service.store.state.agents[0].reply_policy.company_name, '合成灯具商家');
+  assert.equal(service.store.state.agents[0].reply_policy.payment.resource_id, service.store.state.resources[0].id);
+  assert.equal(service.store.state.resources[0].kind, 'image');
+  report.checks.push('Real desktop IPC uploads an image and saves merchant voice and payment configuration to an isolated backend');
+  await panel.scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(root, 'verification/reception-settings.png'), fullPage: true });
+  await page.reload(); await nav.getByRole('button', { name: 'Agent', exact: true }).click();
+  await page.locator('.desktop-agent-row').first().getByRole('button', { name: '设置', exact: true }).click();
+  await panel.getByLabel('代表哪家商家工作').waitFor();
+  assert.equal(await panel.getByLabel('代表哪家商家工作').inputValue(), '合成灯具商家');
+  assert.equal(await panel.getByLabel('客户明确准备付款时，发送以下收款截图').isChecked(), true);
+  report.checks.push('Saved policy and image selection survive a full renderer reload');
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(980, 740));
+  await panel.scrollIntoViewIfNeeded(); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  await page.screenshot({ path: path.join(root, 'verification/reception-settings-compact.png'), fullPage: true });
+  report.checks.push('Compact desktop has no horizontal overflow');
+  assert.deepEqual(errors, []); assert.equal(service.store.state.requests.length, 0); assert.equal(service.store.state.executions.length, 0);
+  const knowledge = Array.from({ length: 1887 }, (_, index) => ({ id: index + 1, agent_id: 1, extraction_status: 'ready', sha256: String(index), updated_at: 1, file_name: '合成规格表', chunks: [{ text: `产品型号 LED${String(index).padStart(4, '0')} 功率30W 铝材`, product_model: 'LED' + String(index).padStart(4, '0') }] }));
+  const search = createKnowledgeSearch({ knowledge }); const cold = performance.now();
+  assert.equal(search(1, 'LED1000的材质')[0].product_model, 'LED1000'); report.syntheticSearchColdMs = +(performance.now() - cold).toFixed(2);
+  const hot = performance.now(); for (let n = 0; n < 30; n++) assert.equal(search(1, 'LED1000的材质')[0].product_model, 'LED1000');
+  report.syntheticSearchCachedAverageMs = +((performance.now() - hot) / 30).toFixed(2); report.syntheticProducts = knowledge.length;
+  report.status = 'PASS'; console.log(JSON.stringify(report, null, 2));
+} catch (error) { report.error = error.message; if (page) await page.screenshot({ path: path.join(root, 'verification/reception-failure.png') }).catch(() => {}); throw error; }
+finally { if (app) await app.close(); if (service.server.listening) await new Promise(resolve => service.server.close(resolve)); await fs.writeFile(path.join(root, 'verification/reception-report.json'), JSON.stringify(report, null, 2)); }

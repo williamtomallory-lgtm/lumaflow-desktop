@@ -11,8 +11,9 @@ export async function installWorkspaceFeatures(root, unpacked) {
   const destination = path.join(assets, 'lf-workspace');
   await fs.mkdir(destination, { recursive: true });
   await fs.copyFile(path.join(root, 'release.mjs'), path.join(assets, 'release.mjs'));
-  for (const name of ['ui.mjs', 'interaction-core.mjs', 'interactions.mjs', 'background-panel.mjs', 'message-workspace.mjs', 'side-chats.mjs', 'archive-workspace.mjs', 'recording.mjs', 'knowledge-panel.mjs', 'teaching-panel.mjs', 'reports-panel.mjs', 'workspace.mjs', 'workspace.css', 'unified-shell.mjs', 'unified.css']) await fs.copyFile(path.join(source, name), path.join(destination, name));
+  for (const name of ['ui.mjs', 'interaction-core.mjs', 'interactions.mjs', 'background-panel.mjs', 'message-workspace.mjs', 'side-chats.mjs', 'archive-workspace.mjs', 'recording.mjs', 'knowledge-panel.mjs', 'reply-policy-panel.mjs', 'wechat-recognition-panel.mjs','contact-picker.css','reception-console.mjs','reception-console.css','reception-presets.mjs','wechat-window-panel.mjs','runtime-log-panel.mjs','conversation-merge.mjs','teaching-panel.mjs', 'reports-panel.mjs', 'workspace.mjs', 'workspace.css', 'unified-shell.mjs', 'unified.css']) await fs.copyFile(path.join(source, name), path.join(destination, name));
   await fs.copyFile(path.join(source, 'main-workspace.mjs'), path.join(unpacked, 'out/main/lumaflow-workspace.mjs'));
+  await fs.copyFile(path.join(source,'wechat-window-controller.mjs'),path.join(unpacked,'out/main/wechat-window-controller.mjs'));
   const mainPath = path.join(unpacked, 'out/main/index.js');
   let main = await fs.readFile(mainPath, 'utf8');
   main = `import { installWorkspace } from './lumaflow-workspace.mjs';\n` + main;
@@ -26,6 +27,7 @@ export async function installWorkspaceFeatures(root, unpacked) {
   const preloadPath = path.join(unpacked, 'out/preload/index.cjs');
   let preload = await fs.readFile(preloadPath, 'utf8');
   preload = once(preload, '  localMode: true,', `  localMode: true,
+  localWechatWindow: payload => electron.ipcRenderer.invoke('local:wechat-window',payload),
   localWorkspaceRequest: payload => electron.ipcRenderer.invoke('local:workspace-request', payload),
   localWorkspaceUpload: payload => electron.ipcRenderer.invoke('local:workspace-upload', payload),
   localWorkspaceReadVideo: id => electron.ipcRenderer.invoke('local:workspace-read-video', id),
@@ -42,6 +44,8 @@ let lumaWorkspaceFeatures;
 function lumaFeatures() { return lumaWorkspaceFeatures ??= createWorkspaceFeatures(reactExports, window.yijian); }
 function LumaKnowledgePanel(props) { return jsxRuntimeExports.jsx(lumaFeatures().KnowledgePanel, props); }
 function LumaTeachingCard(props) { return jsxRuntimeExports.jsx(lumaFeatures().TeachingCard, props); }
+function LumaReplyPolicyPanel(props) { return jsxRuntimeExports.jsx(lumaFeatures().ReplyPolicyPanel, props); }
+function LumaDraftReason({entry}) { return entry.statusReason ? jsxRuntimeExports.jsx('p',{className:'lf-draft-reason',role:'note',children:entry.statusReason}) : entry.status==='discarded' ? jsxRuntimeExports.jsx('p',{className:'lf-draft-reason',children:'旧记录未保存详细作废原因。'}) : null; }
 function LumaRecordingBar() { return jsxRuntimeExports.jsx(lumaFeatures().RecordingBar, {}); }
 function LumaFeatureIcon(props) { return jsxRuntimeExports.jsx(lumaFeatures().Icon, props); }
 function LumaKnowledgeShortcut({agent}) {
@@ -75,10 +79,16 @@ function LumaKnowledgeShortcut({agent}) {
   const oldKnowledgeEnd = renderer.lastIndexOf('      /* @__PURE__ */ jsxRuntimeExports.jsx(', sendableTitle);
   if (oldKnowledgeStart < 0 || oldKnowledgeEnd <= oldKnowledgeStart) throw new Error('Agent knowledge section boundaries changed');
   renderer = renderer.slice(0, oldKnowledgeStart) + '      jsxRuntimeExports.jsx(LumaKnowledgeShortcut,{agent}),\n' + renderer.slice(oldKnowledgeEnd);
+  const detailStart = renderer.indexOf('function AgentDetail(');
+  renderer = renderer.slice(0, detailStart) + once(renderer.slice(detailStart),
+    '    section === "style" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("article",',
+    '    jsxRuntimeExports.jsx("div", {hidden:section!=="style",children:jsxRuntimeExports.jsx(LumaReplyPolicyPanel,{agent,key:agent.id})}),\n    section === "style" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("article",');
+  renderer=once(renderer,'function ReplyRulesPanel({','function LegacyReplyRulesPanel({');
+  renderer+='\nfunction ReplyRulesPanel(props){return jsxRuntimeExports.jsx(lumaFeatures().ReceptionConsole,{isActive:props.isActive,children:jsxRuntimeExports.jsx(LegacyReplyRulesPanel,props)});}\n';
   await fs.writeFile(rendererPath, renderer);
   const htmlPath = path.join(unpacked, 'out/renderer/index.html');
   let html = await fs.readFile(htmlPath, 'utf8');
   html = html.replace("connect-src 'self'", "connect-src 'self'; media-src 'self' blob:");
-  html = html.replace('</head>', '<link rel="stylesheet" href="./assets/lf-workspace/workspace.css"></head>');
+  html = html.replace('</head>', '<link rel="stylesheet" href="./assets/lf-workspace/workspace.css"><link rel="stylesheet" href="./assets/lf-workspace/reception-console.css"><link rel="stylesheet" href="./assets/lf-workspace/contact-picker.css"></head>');
   await fs.writeFile(htmlPath, html);
 }

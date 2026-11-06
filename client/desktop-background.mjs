@@ -33,6 +33,7 @@ export async function installDesktopBackground({ icon, window: getWindow, runtim
     tray.setToolTip(('LumaFlow · ' + label).slice(0, 120));
     const signature = JSON.stringify([label, state.running, state.working, state.hidden, state.quitting, state.pending]); if (signature === lastMenu) return; lastMenu = signature;
     menu = Menu.buildFromTemplate([{ label: 'LumaFlow · ' + label, enabled: false }, { type: 'separator' }, { label: state.pending ? '查看待确认回复' : '打开 LumaFlow', click: () => controller.restore() },
+      {label:'恢复微信窗口',click:()=>{controller.restore();void globalThis.lumaRestoreWechat?.().catch(error=>controller.fail(error));}},
       { label: '停止托管并返回', enabled: state.running && !state.working && !state.quitting, click: () => void controller.stopHosting().catch(failure => controller.fail(failure)) }, { type: 'separator' }, { label: '退出 LumaFlow', enabled: !state.quitting, click: () => void quit().catch(failure => controller.fail(failure)) }]);
     tray.setContextMenu(menu);
   }
@@ -41,6 +42,7 @@ export async function installDesktopBackground({ icon, window: getWindow, runtim
     notify: (title, content) => { try { if (process.platform === 'win32') ensureTray().displayBalloon({ title: 'LumaFlow · ' + title, content, iconType: 'info', respectQuietTime: true }); } catch {} },
     publish: state => { updateTray(state); const win = getWindow(); if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send('local:background-state', state); },
   });
+  globalThis.lumaEnsureRecoveryTray=()=>ensureTray();
   const handle = (channel, action) => { registered.push(channel); ipcMain.handle(channel, (event, payload) => { if (event.sender !== getWindow()?.webContents || event.senderFrame !== event.sender.mainFrame) throw new Error('后台操作仅允许主窗口使用。'); return action(payload); }); };
   handle('local:background-get', () => controller.snapshot()); handle('local:background-enter', options => controller.enter(options)); handle('local:background-preferences', value => controller.setPreferences(value));
   handle('local:background-recording', value => { if (typeof value?.active !== 'boolean') throw new Error('录制状态无效。'); return controller.setRecording(value.active); });

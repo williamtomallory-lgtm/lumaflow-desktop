@@ -1,0 +1,11 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {createRequire} from 'node:module';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import assert from 'node:assert/strict';
+const root=path.resolve(import.meta.dirname,'..'),require=createRequire(import.meta.url),ps=require('../app/resources/native/win32-local/powershell-source.cjs');
+const directory=await fs.mkdtemp(path.join(root,'verification/offscreen-')),file=path.join(directory,'fixture.ps1');
+await fs.writeFile(file,'\uFEFF'+ps.slice(0,ps.lastIndexOf('if ($Persistent) {'))+await fs.readFile(path.join(root,'client/native-wechat/test-offscreen.ps1'),'utf8'));
+const result=await promisify(execFile)('C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',['-NoProfile','-NonInteractive','-STA','-ExecutionPolicy','Bypass','-File',file],{windowsHide:true,timeout:25000,env:{...process.env,LUMAFLOW_OFFSCREEN_FIXTURE_STATE:path.join(directory,'state.json')}});
+assert.match(result.stdout,/OFFSCREEN_FIXTURE_PASS/);console.log('PASS: real Windows owned fixture hides offscreen, rejects a mismatched process, receives a client click without moving the mouse, and restores its exact bounds. No WeChat message sent.');

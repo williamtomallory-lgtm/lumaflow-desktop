@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import test from 'node:test';
-import { handleReply, parseDecision, generateText, probeProvider, selectProvider, analyzeProcedureFrames } from './model-adapter.mjs';
+import { handleReply, parseDecision, generateText, probeProvider, selectProvider, analyzeProcedureFrames, extractUnreadCandidates } from './model-adapter.mjs';
 
 const sampleImage = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jf1kAAAAASUVORK5CYII=';
 const reply = { decision: 'reply', conversation: 'Synthetic Chat', incoming_summary: '你好', contents: [{ type: 'text', text: '你好，请问有什么可以帮你？' }] };
@@ -58,7 +58,7 @@ test('converts packaged Responses input to chat, preserving both images and loca
     assert.equal(decision.contents[0].text, reply.contents[0].text);
     assert.match(decision.request_id, /^local_/);
     assert.equal(result.output[0].content[0].text, result.output_text);
-    assert.deepEqual(result.local_control, { mode: 'assisted', approval_required: true, generated_only: true, actions_executed: false });
+    assert.deepEqual(result.local_control, { mode: 'agent', approval_required: false, generated_only: true, actions_executed: false });
   });
 });
 
@@ -238,6 +238,62 @@ test('visual knowledge retrieval reads the current image before selecting eviden
   });
 });
 
+test('retrieval observes the image once then composes from source text and the observed customer question', async () => {
+  let calls = 0;
+  await withModel((_req, res, input) => {
+    calls++; res.setHeader('Content-Type', 'application/json');
+    if (calls === 1) return res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ decision: 'reply', conversation: 'Synthetic Chat', query: 'A120是什么材质', message_context: { conversation_type: 'private', sender_names: [], mentioned_names: [] } }) } }] }));
+    assert(!JSON.stringify(input).includes(sampleImage));
+    assert.match(JSON.stringify(input.messages), /A120为铝材/);
+    assert.match(JSON.stringify(input.messages), /第8层/);
+    res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ ...reply, contents: [{ type: 'text', text: '我们这款A120是铝材。' }] }) } }] }));
+  }, async config => {
+    const result = await handleReply({ requestBody: body, config, retrieveKnowledge: async query => {
+      assert.equal(query, 'A120是什么材质'); return [{ id: 1, chunk_index: 7, text: 'A120为铝材', source_locator: '规格表 / 第8行' }];
+    } });
+    assert.equal(calls, 2); assert.equal(result.local_timing.visual_passes, 1); assert.equal(result.local_timing.text_only_composition, true);
+    assert.equal(result.local_decision.incoming_summary, 'A120是什么材质'); assert.equal(result.local_retrieval.sources[0].source, '规格表 / 第8行');
+  });
+});
+
+test('an observed no-reply avoids retrieval and a second model request', async () => {
+  let calls = 0;
+  await withModel((_req, res) => {
+    calls++; res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ choices: [{ message: { content: '{"decision":"no_reply","conversation":"Synthetic Chat","query":""}' } }] }));
+  }, async config => {
+    const result = await handleReply({ requestBody: body, config, retrieveKnowledge: () => { throw Error('must not retrieve old messages'); } });
+    assert.equal(calls, 1); assert.equal(result.local_decision.decision, 'no_reply');
+  });
+});
+
+test('unmentioned groups, including operator-confirmed groups misread as private, never compose a reply', async () => {
+  for(const observedType of ['group','private']){
+    let calls=0;
+    await withModel((_req,res)=>{calls++;res.setHeader('content-type','application/json');res.end(JSON.stringify({choices:[{message:{content:JSON.stringify({decision:'reply',conversation:'合成群',query:'你好',message_context:{conversation_type:observedType}})}}]}));},async config=>{
+      const result=await handleReply({requestBody:body,config,rule:{group_reply_enabled:true,self_names:['客服'],known_chat_types:[{title:'合成群',type:'group'}]},retrieveKnowledge:async()=>[]});
+      assert.equal(result.local_decision.decision,'no_reply');assert.equal(calls,1);
+    });
+  }
+});
+
+test('native navigation endpoint observations are filtered against exact scope and group evidence',async()=>{
+  await withModel((_req,res,input)=>{assert.equal(input.messages.length,2);res.setHeader('content-type','application/json');res.end(JSON.stringify({choices:[{message:{content:JSON.stringify({candidates:[{title:'客户甲',title_complete:true,chat_type:'private',unread:true},{title:'普通群',title_complete:true,chat_type:'group',unread:true,mentioned_self:true,mention_text:'[3条]'},{title:'提醒群',title_complete:true,chat_type:'group',unread:true,mentioned_self:true,mention_text:'[有人@我]'}]})}}]}));},async config=>{
+    const result=await extractUnreadCandidates({requestBody:body,config,rule:{reply_mode:'allowlist',allow_titles:['客户甲','普通群','提醒群'],group_reply_enabled:true}});assert.deepEqual(result.candidates.map(x=>x.title),['客户甲','提醒群']);
+  });
+});
+
+test('the configured payment image is added with server metadata after a verified current payment request', async () => {
+  let calls = 0;
+  await withModel((_req, res) => {
+    calls++; res.setHeader('Content-Type', 'application/json');
+    const content = calls === 1 ? { decision: 'reply', conversation: 'Synthetic Chat', query: '我现在准备付款' } : reply;
+    res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(content) } }] }));
+  }, async config => {
+    const result = await handleReply({ requestBody: body, config, agent: { id: 1, reply_policy: { payment: { enabled: true, resource_id: 'pay-code', prompt: '这是我们的收款信息。' } } }, resources: [{ id: 'pay-code', agent_id: 1, purpose: 'agent', kind: 'image', file_name: 'code.png', download_ticket: 'authoritative-ticket', sha256: 'a'.repeat(64) }], retrieveKnowledge: async () => [] });
+    assert.equal(result.local_decision.contents[1].download_ticket, 'authoritative-ticket'); assert.equal(result.local_decision.contents[0].text, '这是我们的收款信息。');
+  });
+});
+
 test('video analysis keeps six sampled frames on one timeline and binds rounded timestamps to real evidence', async () => {
   let calls = 0;
   await withModel((req, res, input) => {
@@ -289,4 +345,28 @@ test('optional live local model text and vision smoke test; synthetic data only'
     agent: { name: '合成测试助手', work_goal: '礼貌承接招呼', reply_style: '简短自然' }, config });
   assert.equal(result.local_decision.decision, 'reply');
   assert.equal(result.local_control.actions_executed, false);
+});
+
+test('unmentioned group observations are saved without composing a reply', async () => {
+  let calls=0;
+  await withModel((_req,res)=>{calls++;res.setHeader('content-type','application/json');res.end(JSON.stringify({choices:[{message:{content:JSON.stringify({decision:'no_reply',conversation:'合成项目群',query:'',observed_incoming:'项目今天正常进行',message_context:{conversation_type:'group',sender_names:['合成员'],mentioned_names:[]}})}}]}));},async config=>{
+    const result=await handleReply({requestBody:body,rule:{group_reply_enabled:true,self_names:['客服甲']},config,retrieveKnowledge:async()=>{throw Error('No-reply must not retrieve');}});
+    assert.equal(result.local_decision.decision,'no_reply');assert.equal(result.local_decision.incoming_summary,'项目今天正常进行');assert.equal(calls,1);assert.equal(result.local_control.actions_executed,false);
+  });
+});
+
+test('visible-window history is extracted in the same vision pass independently of the group reply gate',async()=>{
+ let calls=0,observed;
+ const visible=[{sender:'合成员',direction:'incoming',text:'这是一条无需回复的旧群消息',kind:'text',display_time:'09:51',partial:false},{sender:'本账号',direction:'outgoing',text:'已经查看',kind:'text',display_time:'10:19',partial:false}];
+ await withModel((_req,res,input)=>{calls++;assert.match(JSON.stringify(input.messages),/visible_messages/);res.setHeader('content-type','application/json');res.end(JSON.stringify({choices:[{message:{content:JSON.stringify({decision:'no_reply',conversation:'合成项目群',query:'',observed_incoming:'',message_context:{conversation_type:'group',sender_names:['合成员'],mentioned_names:[]},visible_messages:visible})}}]}));},async config=>{
+  const result=await handleReply({requestBody:{...body,local_context:{sync_visible_messages:true}},config,rule:{group_reply_enabled:false},retrieveKnowledge:async()=>[],onObservation:value=>{observed=value;}});
+  assert.equal(calls,1);assert.deepEqual(observed.visible_messages,visible);assert.equal(result.local_decision.decision,'no_reply');assert.equal(result.local_control.actions_executed,false);
+ });
+});
+test('visible history is available before reply composition, and old visible messages never enter the pending-only composition prompt',async()=>{
+ let calls=0,observed=false;
+ await withModel((_req,res,input)=>{calls++;res.setHeader('content-type','application/json');if(calls===1){res.end(JSON.stringify({choices:[{message:{content:JSON.stringify({decision:'reply',conversation:'Synthetic Chat',query:'你好',message_context:{conversation_type:'private',sender_names:[],mentioned_names:[]},visible_messages:[{sender:'旧发言人',direction:'incoming',text:'old-visible-history-token',kind:'text',display_time:'昨天',partial:false}]})}}]}));}else{assert.equal(observed,true);assert.doesNotMatch(JSON.stringify(input.messages),/old-visible-history-token/);res.end(JSON.stringify({choices:[{message:{content:'invalid business reply'}}]}));}},async config=>{
+  await assert.rejects(handleReply({requestBody:{...body,local_context:{sync_visible_messages:true}},config,retrieveKnowledge:async()=>[],onObservation:()=>{observed=true;}}),/有效 JSON/);
+  assert.equal(observed,true);assert.equal(calls,2);
+ });
 });

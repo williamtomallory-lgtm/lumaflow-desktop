@@ -10,6 +10,8 @@ import { refineLumaFlowUI } from './refine-lumaflow-ui.mjs';
 import { stampWindows } from './stamp-windows.mjs';
 import { installBackgroundFeature } from './install-desktop-background.mjs';
 import release from '../release.mjs';
+import { installV09UI } from './install-v09-ui.mjs';
+import { installReceptionRepair } from './install-reception-repair.mjs';
 
 let asar;
 try { asar = await import('@electron/asar'); }
@@ -59,6 +61,8 @@ for (const entry of await fs.readdir(path.join(root, 'verification/native-bridge
   await fs.writeFile(path.join(localBridgeDirectory, entry), bridgeSource);
 }
 
+await (await import('./install-wechat-delivery.mjs')).installWechatDelivery(localBridgeDirectory);
+
 function once(text, from, to, label) {
   if (text.split(from).length !== 2) throw new Error(`Expected one patch location: ${label}`);
   return text.replace(from, to);
@@ -76,7 +80,9 @@ main = once(main, 'const require2 = __cjs_mod__.createRequire(import.meta.url);'
 // This independently operated local copy never authenticates with the vendor service.
 const LOCAL_ROOT = path.resolve(process.resourcesPath, '..', '..');
 if (nodeFs.existsSync(path.join(LOCAL_ROOT, 'data', 'build-in-progress.json'))) process.exit(0);
-const LOCAL_SERVER = 'http://127.0.0.1:18745';
+const TEST_SERVER = process.env.LUMAFLOW_TEST_PROFILE && process.env.LUMAFLOW_TEST_SERVER;
+if(TEST_SERVER && (new URL(TEST_SERVER).hostname !== '127.0.0.1' || new URL(TEST_SERVER).protocol !== 'http:' || new URL(TEST_SERVER).origin !== TEST_SERVER)) throw new Error('Verification service must be loopback-only.');
+const LOCAL_SERVER = TEST_SERVER || 'http://127.0.0.1:18745';
 const LOCAL_TOKEN = process.env.YIJIAN_LOCAL_TOKEN || nodeFs.readFileSync(path.join(LOCAL_ROOT, 'data', 'local-token.txt'), 'utf8').trim();
 const LOCAL_USER_DATA = process.env.LUMAFLOW_TEST_PROFILE ? path.resolve(process.env.LUMAFLOW_TEST_PROFILE) : path.join(LOCAL_ROOT, 'data', 'client');
 if (process.env.LUMAFLOW_TEST_PROFILE && !LOCAL_USER_DATA.startsWith(path.resolve(LOCAL_ROOT, 'verification') + path.sep)) throw new Error('Verification profile must stay inside the local verification directory.');
@@ -117,9 +123,8 @@ main = once(main, '  if (app.isPackaged) return path.join(process.resourcesPath,
 const articleStart = main.indexOf('  async legalArticle(');
 const articleEnd = main.indexOf('  async selectAgent(', articleStart);
 main = main.slice(0, articleStart) + main.slice(articleStart, articleEnd).replace('method: "GET"', 'method: "GET", authenticated: true') + main.slice(articleEnd);
-main = once(main, 'function initialRuntimeState(platform = "wechat", operationMode = "agent")', 'function initialRuntimeState(platform = "wechat", operationMode = "assisted")', 'initial assisted mode');
-main = once(main, '  selectedModes = {\n    wechat: "agent",\n    wecom: "agent",\n    qq: "agent",\n    whatsapp: "agent"\n  };', '  selectedModes = {\n    wechat: "assisted",\n    wecom: "assisted",\n    qq: "assisted",\n    whatsapp: "assisted"\n  };', 'platform assisted defaults');
-main = once(main, 'this.selectedModes[platform] = "agent";', 'this.selectedModes[platform] = "assisted";', 'reset assisted defaults');
+// Agent takeover is the default. Keep the original per-platform mode selector,
+// including an explicit assisted choice made by the operator during the session.
 main = region(main, '  async initialize() {\n    await this.ensureNativeProxy();', '  async login(payload)', `  async initialize() {
     await this.ensureNativeProxy();
     // A loopback-only identity, unrelated to any vendor account or entitlement.
@@ -225,6 +230,8 @@ await installWorkspaceFeatures(root, unpacked);
 await installUnifiedShell(root, unpacked);
 await refineLumaFlowUI(root, unpacked);
 await installBackgroundFeature(root, unpacked);
+await installV09UI(root, unpacked);
+await installReceptionRepair(root, unpacked);
 const sourceExecutable = path.join(destination, '一见AI.exe'), localExecutable = path.join(destination, 'LumaFlow.exe');
 const existingExecutable = await fs.readFile(localExecutable).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
 const sourceExecutableBytes = await fs.readFile(sourceExecutable);
@@ -241,6 +248,6 @@ if(!executableCurrent) {
 }
 await fs.unlink(path.join(destination, '一见AI.exe'));
 await fs.unlink(path.join(destination, 'resources/app.asar')).catch(error => { if (error.code !== 'ENOENT') throw error; });
-await fs.writeFile(path.join(root, 'verification/build.json'), JSON.stringify({product:'LumaFlow',source,originalAsarSha256:hash,builtAt:new Date().toISOString(),localServer:'http://127.0.0.1:18745',defaultMode:'assisted',patchedFiles:['out/main/index.js','out/preload/index.cjs','out/renderer/assets/index-DJYYLcm8.js','out/renderer/assets/lumaflow-theme.css','package.json'],officialFilesModified:false},null,2));
+await fs.writeFile(path.join(root, 'verification/build.json'), JSON.stringify({product:'LumaFlow',source,originalAsarSha256:hash,builtAt:new Date().toISOString(),localServer:'http://127.0.0.1:18745',defaultMode:'agent',patchedFiles:['out/main/index.js','out/preload/index.cjs','out/renderer/assets/index-DJYYLcm8.js','out/renderer/assets/lumaflow-theme.css','package.json'],officialFilesModified:false},null,2));
 console.log('Built local application:', destination);
 await fs.unlink(buildLock);

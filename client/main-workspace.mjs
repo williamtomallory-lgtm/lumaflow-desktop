@@ -2,9 +2,13 @@ import { app, BrowserWindow, ipcMain, dialog, desktopCapturer, session, shell } 
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {createWechatWindowController} from './wechat-window-controller.mjs';
 
 export function installWorkspace({ root, server, token, openWorkspace, release, getNavigation = () => 'chat' }) {
-  const sources = new Map(), selections = new Map();
+  const sources = new Map(), selections = new Map(), previewJobs = new Map();
+  const previewRoutes=new Set(['/local/wechat/frame','/local/wechat/contacts/scroll','/local/wechat/contacts/recognize']);
+  const validRequestId=value=>typeof value==='string'&&/^[a-f0-9-]{36}$/i.test(value);
+  const wechatWindow=createWechatWindowController({root,stateDirectory:process.env.LUMAFLOW_TEST_PROFILE||path.join(root,'data')});
   let knowledgeAgentId = 0;
   const trusted = sender => {
     try { return path.resolve(fileURLToPath(sender.getURL().split('?')[0])) === path.resolve(root, 'app/resources/app/out/renderer/index.html'); }
@@ -16,18 +20,34 @@ export function installWorkspace({ root, server, token, openWorkspace, release, 
     try { return await fn(event, payload); }
     catch (error) { return { status: false, msg: error.message || '本机操作失败' }; }
   });
-  async function request(route, method = 'GET', body) {
+  async function request(route, method = 'GET', body, signal) {
     const url = new URL(route, server);
-    if (url.origin !== server || !/^\/local\/(?:knowledge|teaching|inbox|chats)(?:\/|$)/.test(url.pathname) || /\.\.|\\/.test(route)) throw new Error('本机接口地址无效');
+    if (url.origin !== server || !/^\/local\/(?:knowledge|teaching|inbox|chats|reply-policy|wechat|reception)(?:\/|$)/.test(url.pathname) || /\.\.|\\/.test(route)) throw new Error('本机接口地址无效');
     return fetch(url, { method, redirect: 'error', headers: { authorization: 'Bearer ' + token, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(210000) });
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: signal?AbortSignal.any([signal,AbortSignal.timeout(route==='/local/wechat/contacts/recognize'?8000:40000)]):AbortSignal.timeout(210000) });
   }
-  handle('local:workspace-request', async (_event, { route, method = 'GET', body } = {}) => {
+  handle('local:workspace-request', async (_event, { route, method = 'GET', body, requestId } = {}) => {
     if (!['GET', 'POST', 'PUT', 'DELETE'].includes(method)) throw new Error('不支持此操作');
-    const response = await request(String(route || ''), method, body);
-    return response.json();
+    if(route==='/local/wechat/contacts/cancel'&&method==='POST'){
+      if(!validRequestId(body?.request_id))throw Error('读取任务无效。');
+      previewJobs.get(_event.sender.id+':'+body.request_id)?.abort();
+      return {status:true,data:{cancelled:true}};
+    }
+    const tracked=method==='POST'&&previewRoutes.has(route)&&requestId!==undefined;
+    if(tracked&&!validRequestId(requestId))throw Error('读取任务无效。');
+    const key=tracked?_event.sender.id+':'+requestId:null,controller=tracked?new AbortController():null;
+    if(key&&previewJobs.has(key))throw Error('该读取任务已在进行。');
+    if(key)previewJobs.set(key,controller);
+    try{const response = await request(String(route || ''), method, body, controller?.signal);return await response.json();}
+    finally{if(key)previewJobs.delete(key);}
   });
   handle('local:workspace-context', () => ({ status: true, data: { knowledgeAgentId } }));
+  handle('local:wechat-window',async(_event,payload)=>{
+    if(!['get','hide','restore'].includes(payload?.action))throw Error('窗口操作无效。');
+    if(payload.action==='hide')await globalThis.lumaEnsureRecoveryTray?.();
+    const data=await wechatWindow.run(payload.action);return {status:true,data};
+  });
+  globalThis.lumaRestoreWechat=()=>wechatWindow.restoreWhenIdle();
   handle('local:initial-navigation', () => ({ status: true, data: { destination: getNavigation() } }));
   handle('local:model-page', () => ({ status: true, data: { url: server + '/local/health?embedded=1#token=' + encodeURIComponent(token) } }));
   handle('local:open-release-page', async () => { await shell.openExternal(release.releasePage); return { status: true }; });
@@ -35,6 +55,7 @@ export function installWorkspace({ root, server, token, openWorkspace, release, 
   handle('local:workspace-upload', async (_event, payload) => {
     const bytes = Buffer.from(payload.bytes || new ArrayBuffer(0));
     const teaching = payload.kind === 'teaching';
+    const resource = payload.kind === 'resource';
     if (!bytes.length || bytes.length > (teaching ? 25 : 30) * 1024 * 1024) throw new Error(teaching ? '录屏需在25MB以内' : '知识文件需在30MB以内');
     const form = new FormData();
     form.set('agent_id', String(Number(payload.agentId)));
@@ -43,7 +64,8 @@ export function installWorkspace({ root, server, token, openWorkspace, release, 
       form.set('title', String(payload.title || '操作示教')); form.set('goal', String(payload.goal || ''));
       form.set('duration_ms', String(Number(payload.durationMs) || 0)); form.set('steps', JSON.stringify(payload.steps || []));
     }
-    const response = await fetch(server + (teaching ? '/local/teaching/recordings' : '/client/yijian/knowledge/upload'), {
+    if (resource) { form.set('kind', 'image'); form.set('purpose', 'agent'); form.set('usage_scenario', '仅客户明确准备付款时发送的收款截图'); }
+    const response = await fetch(server + (teaching ? '/local/teaching/recordings' : resource ? '/client/yijian/resources/upload' : '/client/yijian/knowledge/upload'), {
       method: 'POST', headers: { authorization: 'Bearer ' + token }, body: form, signal: AbortSignal.timeout(120000), redirect: 'error' });
     return response.json();
   });
@@ -92,7 +114,7 @@ export function installWorkspace({ root, server, token, openWorkspace, release, 
   });
   app.on('browser-window-created', (_event, window) => {
     const contentsId = window.webContents.id;
-    window.webContents.on('destroyed', () => { sources.delete(contentsId); });
+    window.webContents.on('destroyed', () => { sources.delete(contentsId);for(const [key,controller] of previewJobs)if(key.startsWith(contentsId+':')){controller.abort();previewJobs.delete(key);} });
     window.webContents.on('will-prevent-unload', event => {
       const choice = dialog.showMessageBoxSync(window, { type: 'question', title: '有未保存的内容', message: '有尚未保存的设置或录屏，关闭可能丢失本次修改。', buttons: ['返回继续', '仍然关闭'], defaultId: 0, cancelId: 0 });
       if (choice === 1) event.preventDefault();

@@ -62,7 +62,7 @@ export function createKnowledgePanel(ui) {
     const documents = dataAgent === agentId ? data.documents.filter(document => (type === 'all' || document.file_name.toLowerCase().endsWith('.' + type)) && (!loadedQuery || document.file_name.toLowerCase().includes(loadedQuery.toLowerCase()) || matchingIds.has(document.id))) : [];
     const metrics = [['知识文件', data.summary.documents], ['产品记录', data.summary.products], ['可检索片段', data.summary.chunks], ['Excel 工作表', data.summary.worksheets]];
     return h('section', { className: 'lf-workspace lf-knowledge', 'aria-label': '知识库管理' },
-      h('div', { className: 'lf-page-heading' }, h('div', null, h('span', { className: 'lf-eyebrow' }, 'KNOWLEDGE LIBRARY'), h('h2', null, '知识库'), h('p', null, '集中管理原始资料，让每次答复都能找到依据。')),
+      h('div', { className: 'lf-page-heading' }, h('div', null, h('h2', null, '知识库'), h('p', null, '集中管理原始资料，让每次答复都能找到依据。')),
         h('div', { className: 'lf-actions' }, h(AgentSelect, { agents: unique, value: agentId, onChange: id => { setAgentId(id); setQuery(''); }, disabled: Boolean(busy) }), h(Button, { primary: true, disabled: Boolean(busy) || !agentId, onClick: () => fileInput.current.click() }, h(Icon, { name: 'upload', size: 17 }), '上传资料'))),
       h('input', { type: 'file', multiple: true, accept: '.txt,.md,.markdown,.csv,.json,.pdf,.docx,.xlsx,.pptx,.rtf', hidden: true, ref: fileInput, 'aria-label': '上传知识资料', onChange: event => void addFiles(event.target.files) }),
       !unique.length ? h('div', { className: 'lf-notice' }, '先创建一个 Agent，再建立它的知识库。', h(Button, { onClick: () => api.openSettings('agents') }, '前往 Agent')) : null,

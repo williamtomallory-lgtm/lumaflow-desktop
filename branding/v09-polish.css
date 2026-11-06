@@ -1,0 +1,185 @@
+/* V0.9: an operational workspace. Load after the incumbent component styles. */
+:root {
+  --lf-accent: #245b45;
+  --lf-accent-hover: #194732;
+  --lf-accent-soft: #e6f0e9;
+  --lf-bg: #f6f8f7;
+  --lf-sidebar: #eef3f0;
+  --lf-text: #202e27;
+  --lf-secondary: #4c6054;
+  --lf-muted: #5e7265;
+  --lf-border: #dce5df;
+  --lf-border-strong: #9fb4a6;
+  --lf-radius: 12px;
+  --lf-popover-shadow: 0 12px 40px #152c2024;
+}
+::selection { background: #cfe3d5; color: #143323; }
+input, textarea { caret-color: var(--lf-accent); }
+button, summary { -webkit-tap-highlight-color: transparent; }
+summary { cursor: pointer; list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary:focus-visible { outline: 2px solid var(--lf-focus); outline-offset: 3px; }
+:where(h2, h3) { text-wrap: balance; }
+:where(time, .lf-pill, .lf-settings-version, .lf-brand-version, .lf-report-metric strong) { font-variant-numeric: tabular-nums; }
+:where(.lf-unified-shell, .lf-modal) { scrollbar-color: var(--lf-border-strong) transparent; }
+
+.lf-unified-shell .settings-nav { padding: 20px 12px 12px; gap: 5px; }
+.lf-sidebar-brand { padding: 4px 12px 22px; height: 104px; min-height: 104px; gap: 13px; }
+.lf-sidebar-brand img { width: 158px; height: 37px; }
+.lf-brand-caption { display: flex; align-items: center; gap: 8px; }
+.lf-sidebar-brand .lf-brand-caption span { font-size: 12px; color: var(--lf-muted); }
+.lf-sidebar-brand .lf-brand-caption .lf-brand-version { font-size: 12px; font-weight: 600; color: var(--lf-accent); background: #dfebe3; padding: 2px 6px; border-radius: 5px; }
+.lf-unified-shell .settings-nav > button { height: 44px; min-height: 44px; border-radius: 9px; }
+.lf-unified-shell .settings-nav > button:not(.active):hover { background: #e3ece6; }
+.settings-nav > .lf-nav-indicator { background: #dcebe1; box-shadow: none; border: 1px solid #cbdfd2; transition-property: transform, opacity; }
+.lf-unified-shell .settings-nav > button.active { color: #1b4f35; }
+.lf-unified-shell .settings-content { grid-template-rows: 64px minmax(0, 1fr); }
+.lf-workspace-header { padding: 0 28px; gap: 16px; }
+.lf-breadcrumb { flex-shrink: 0; }
+.lf-header-actions { gap: 8px; min-width: 0; }
+.lf-header-actions > .lf-button, .lf-tools-trigger { min-height: 36px; border-radius: 8px; }
+.lf-runtime-chip { border: 0; background: var(--lf-bg); gap: 7px; }
+.lf-hosting-state { border-color: #cbd9cf; font-weight: 500; }
+.lf-workspace-tools { position: relative; flex-shrink: 0; -webkit-app-region: no-drag; }
+.lf-tools-trigger { display: flex; align-items: center; gap: 7px; padding: 7px 10px; color: var(--lf-secondary); font-size: 12px; background: #fff; border: 1px solid var(--lf-border); transition: background-color 120ms, border-color 120ms; }
+.lf-workspace-tools[open] .lf-tools-trigger, .lf-tools-trigger:hover { background: var(--lf-accent-soft); border-color: var(--lf-border-strong); color: var(--lf-accent); }
+.lf-tools-popover { position: absolute; top: calc(100% + 10px); right: 0; z-index: 50; width: 238px; padding: 8px; border-radius: 12px; background: #fff; box-shadow: var(--lf-popover-shadow); animation: lf-tools-in 160ms var(--lf-ease); }
+.lf-tools-popover .lf-button { display: flex; width: 100%; min-height: 42px; border: 0; padding: 10px 12px; text-align: left; font-size: 13px; }
+.lf-tools-popover .lf-button-content { justify-content: flex-start; width: 100%; }
+.lf-tools-popover .lf-button-content > span { display: inline !important; }
+.lf-tools-popover .lf-feature-icon { width: 18px; height: 18px; }
+.lf-tools-popover button[aria-label="连接与识别区"] { width: 100%; font-size: 13px; }
+.lf-unified-page { padding: 28px 28px 36px; }
+.lf-page-heading h2, .settings-title h2, .lf-reception-console .lf-page-heading h2 { font-size: 27px; line-height: 1.35; letter-spacing: -.35px; }
+.lf-page-heading p { font-size: 14px; line-height: 1.7; max-width: 70ch; }
+.lf-page-heading, .lf-reception-console > .lf-page-heading { margin-bottom: 24px; }
+.lf-card, .desktop-card { border-radius: var(--lf-radius); }
+.lf-button { min-height: 38px; font-size: 13px; }
+.lf-button.primary { font-weight: 600; }
+.lf-button:not(:disabled):hover { box-shadow: none; }
+.lf-button[data-pending=true] > .lf-button-content { opacity: .42; }
+.lf-field { font-size: 13px; line-height: 1.65; }
+.lf-field > span { color: var(--lf-secondary); font-weight: 500; }
+.lf-field :is(input, select, textarea) { color: var(--lf-text); font-size: 14px; border-color: var(--lf-border-strong); }
+.lf-field input, .lf-field select { min-height: 42px; }
+.lf-footnote { font-size: 13px; color: var(--lf-secondary); }
+.lf-notice, .lf-error { gap: 10px; padding: 12px 16px; font-size: 13px; }
+.lf-notice { background: #edf5ef; color: #2e5b3d; border-color: #cfdfd4; }
+.lf-error { background: #fff3f0; color: var(--lf-danger); }
+
+/* Summary is one context strip; the editable work has visual priority. */
+.lf-reception-console .lf-console-status { border-radius: 12px; padding: 16px 18px; gap: 16px; background: #fff; }
+.lf-reception-console .lf-console-status > div:first-child { gap: 9px; }
+.lf-console-status strong { font-size: 15px; }
+.lf-console-status > div > span { font-size: 12px; color: var(--lf-muted); }
+.lf-console-status .lf-button.primary .lf-button-content { color: #fff; }
+.lf-reception-console .lf-console-status > .lf-actions { gap: 8px; }
+.lf-reception-console .lf-console-summary { display: grid; grid-template-columns: 1fr 1.25fr 1fr; gap: 0; margin: 12px 0 24px; background: transparent; border-bottom: 1px solid var(--lf-border); border-radius: 0; }
+.lf-reception-console .lf-console-summary > div { display: grid; grid-template-columns: 1fr auto; align-content: start; column-gap: 10px; row-gap: 7px; padding: 18px 20px; background: transparent; border: 0; border-radius: 0; min-width: 0; }
+.lf-reception-console .lf-console-summary > div:first-child { padding-left: 2px; }
+.lf-reception-console .lf-console-summary > div + div { border-left: 1px solid var(--lf-border); }
+.lf-console-summary > div > span { font-size: 12px; color: var(--lf-muted); grid-column: 1 / -1; }
+.lf-console-summary strong { font-size: 15px; line-height: 1.6; color: var(--lf-text); overflow-wrap: anywhere; }
+.lf-reception-console .lf-console-summary .lf-button { min-height: 24px; padding: 1px 0; font-size: 12px; color: var(--lf-accent); border: 0; background: transparent; text-decoration: underline; text-decoration-color: #b7cdbf; text-underline-offset: 4px; }
+.lf-reception-console .lf-console-summary .lf-button:hover { color: var(--lf-accent-hover); text-decoration-color: currentColor; }
+.lf-reception-console .lf-console-tabs.lf-moving-tabs { position: relative; display: flex; isolation: isolate; width: fit-content; max-width: 100%; border: 1px solid var(--lf-border); border-radius: 10px; background: #eaf0ec; padding: 4px; gap: 3px; margin: 0 0 24px; overflow-x: auto; }
+.lf-moving-tabs .lf-tab-indicator { position: absolute; top: 4px; bottom: 4px; left: 0; z-index: 0; pointer-events: none; background: #fff; border-radius: 7px; box-shadow: 0 1px 3px #19382614; opacity: 0; transition: transform 200ms var(--lf-ease), opacity 100ms; }
+.lf-reception-console .lf-moving-tabs > button { position: relative; z-index: 1; flex-shrink: 0; min-height: 36px; border: 0; border-radius: 7px; padding: 8px 16px; font-size: 13px; color: var(--lf-secondary); background: transparent; font-weight: 400; }
+.lf-reception-console .lf-moving-tabs > button[aria-selected=true] { background: transparent; color: var(--lf-accent); font-weight: 600; border: 0; }
+.lf-reception-console .lf-moving-tabs > button:hover { background: transparent; color: var(--lf-accent); }
+.lf-moving-tabs > button:active { transform: none; }
+.lf-console-form, .lf-reception-console [role=tabpanel] { outline-offset: 5px; }
+.lf-reception-console .lf-console-scope-switch { margin: 0 0 16px; }
+.lf-scope-card { padding: 22px; margin-bottom: 0; }
+.lf-scope-card .lf-section-heading { margin-bottom: 18px; }
+.lf-scope-card .lf-section-heading h3 { font-size: 16px; }
+.lf-scope-names { min-height: 160px; max-height: 250px; }
+.lf-scope-names > div { min-height: 46px; padding: 6px 0; }
+.lf-scope-names > div > span { font-size: 14px; }
+.lf-scope-names .lf-button { min-height: 30px; font-size: 12px; padding: 4px 8px; background: transparent; border-color: transparent; }
+.lf-scope-names .lf-button:hover { color: var(--lf-danger); background: #fff3f0; }
+.lf-default-tag { font-size: 12px; color: var(--lf-secondary); }
+.lf-contact-manual input { font-size: 14px; min-height: 40px; border-color: var(--lf-border-strong); }
+.lf-reception-console .lf-console-save { position: sticky; bottom: -1px; z-index: 4; margin: 20px 0 0; padding: 12px 16px; min-height: 62px; border: 1px solid var(--lf-border); border-radius: 10px; background: #fff; color: var(--lf-muted); transition: background-color 140ms, border-color 140ms; }
+.lf-reception-console .lf-console-save[data-dirty=true] { background: #fffaf0; border-color: #d8c49b; color: #775019; }
+.lf-reception-console .lf-console-save[data-dirty=false] { position: static; }
+.lf-console-save > span { font-size: 13px; }
+.lf-runtime-log-dock { margin-top: 28px; padding-top: 20px; }
+.lf-log-terminal { background: #1c2b23; border: 0; border-radius: 10px; }
+.lf-log-terminal :is(time, b, small, summary, .lf-log-empty) { font-size: 12px; }
+.lf-log-terminal :is(small, .lf-log-empty) { color: #adc2b3; }
+.lf-log-live, .lf-log-dock-heading { font-size: 12px; color: var(--lf-secondary); }
+
+/* Keep selections, headings and actions readable while the preview scrolls. */
+.lf-modal { border: 0; border-radius: 14px; box-shadow: 0 20px 70px #142e2638; }
+.lf-modal-header { padding: 18px 24px; }
+.lf-modal-header h2 { font-size: 18px; }
+.lf-modal-footer { padding: 16px 24px; }
+.lf-contacts-picker :is(.lf-contact-intro, .lf-contact-status, .lf-contact-message) { font-size: 13px; color: var(--lf-secondary); }
+.lf-contacts-picker .lf-button { font-size: 13px; min-height: 36px; }
+.lf-contacts-picker .lf-contact-pane-heading { min-height: 50px; padding: 12px 14px; }
+.lf-contacts-picker .lf-contact-pane-heading h3 { font-size: 14px; }
+.lf-contacts-picker .lf-contact-pane-heading > span { font-size: 12px; color: var(--lf-muted); }
+.lf-contacts-picker .lf-contact-search { min-height: 40px; font-size: 14px; background: #fff; border-color: var(--lf-border-strong); }
+.lf-contacts-picker .lf-contact-row { padding: 12px 4px; border-radius: 6px; }
+.lf-contacts-picker .lf-contact-row label { font-size: 14px; }
+.lf-contacts-picker .lf-contact-row select { font-size: 12px; min-height: 34px; }
+.lf-contacts-picker .lf-contact-row.selected { background: var(--lf-accent-soft); }
+.lf-contacts-picker .lf-contact-row:hover { background: #f1f6f3; }
+.lf-contacts-picker .lf-contact-row.selected:hover { background: #dcece1; }
+.lf-contacts-picker .lf-contact-selection > div > button { font-size: 12px; min-height: 28px; color: #275538; }
+.lf-contacts-picker .lf-modal-actions > .lf-footnote { font-size: 12px; color: var(--lf-secondary); }
+.lf-contacts-picker .lf-contact-empty, .lf-contacts-picker .lf-contact-empty strong { color: var(--lf-secondary); font-size: 13px; }
+.lf-contacts-picker .lf-contact-status > i { background: var(--lf-accent); }
+.lf-contacts-picker .lf-contact-status[data-phase=capturing] > i { animation: lf-status-pulse 1.2s ease-in-out infinite; }
+
+/* The message empty state offers working destinations as quiet rows. */
+.lf-chat-welcome { max-width: 760px; padding: 24px 12px; }
+.lf-chat-welcome-main > img { width: 44px; height: 44px; margin-bottom: 18px; }
+.lf-chat-welcome h2 { font-size: 28px; margin: 0 0 12px; }
+.lf-chat-quick-actions { display: flex; flex-direction: column; align-items: stretch; gap: 0; max-width: 500px; width: 100%; margin-top: 26px; }
+.lf-chat-quick-actions > button { display: grid; grid-template-columns: 24px 1fr; align-items: center; column-gap: 14px; row-gap: 4px; width: 100%; padding: 15px 8px; border: 0; border-bottom: 1px solid var(--lf-border); border-radius: 0; background: transparent; text-align: left; }
+.lf-chat-quick-actions > button > svg { grid-row: 1 / 3; }
+.lf-chat-quick-actions > button:hover { transform: none; background: #eaf2ed; border-color: var(--lf-border); box-shadow: none; }
+.lf-chat-quick-actions > button:active { transform: translateY(1px); }
+.lf-chat-quick-actions strong { font-size: 14px; }
+.lf-chat-quick-actions span { font-size: 13px; }
+.lf-chat-mode-note { max-width: 70ch; margin-top: 20px; font-size: 12px; }
+.lf-settings-card-heading { margin-bottom: 20px; }
+.lf-preview-result :is(p, details) { overflow-wrap: anywhere; }
+.lf-document-row, .lf-inbox-conversation, .lf-contact-row { transition: background-color 120ms, border-color 120ms; }
+@keyframes lf-tools-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+@keyframes lf-status-pulse { 50% { opacity: .35; } }
+@media (max-width: 1200px) {
+  .lf-workspace-header { padding: 0 22px; }
+  .lf-breadcrumb > span, .lf-breadcrumb > i { display: none; }
+  .lf-unified-page { padding: 24px; }
+  .lf-console-status { flex-wrap: wrap; }
+  .lf-console-status > .lf-actions { flex-wrap: wrap; }
+  .lf-reception-console .lf-console-summary > div { padding: 16px; }
+  .lf-reception-console .lf-moving-tabs > button { padding: 8px 13px; }
+}
+@media (max-width: 1020px) {
+  .lf-runtime-chip { font-size: 12px; padding: 6px 8px; }
+  .lf-header-actions > .lf-inbox-trigger { width: 36px; padding: 7px; }
+  .lf-inbox-trigger .lf-button-content > span { display: none; }
+  .lf-scope-card { padding: 18px; }
+  .lf-reception-console .lf-console-summary { grid-template-columns: 1fr 1.1fr .85fr; }
+  .lf-console-summary strong { font-size: 14px; }
+  .lf-reception-console .lf-moving-tabs > button { padding: 8px 11px; }
+}
+@media (max-width: 800px) {
+  .lf-tools-trigger > span { display: none; }
+  .lf-tools-trigger { width: 36px; padding: 8px; }
+  .lf-reception-console .lf-console-summary { grid-template-columns: 1fr; }
+  .lf-reception-console .lf-console-summary > div { padding: 12px 2px; }
+  .lf-reception-console .lf-console-summary > div + div { border-left: 0; border-top: 1px solid var(--lf-border); }
+  .lf-reception-console .lf-console-summary > div:last-child { grid-column: auto; }
+}
+/* Reduced motion keeps a brief color acknowledgement and removes travel/loops. */
+html[data-lf-motion=reduced] :is(button, summary, input, select, textarea, .lf-console-save) { transition: color 80ms, background-color 80ms, border-color 80ms !important; }
+html[data-lf-motion=reduced] button:active { transform: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  :is(button, summary, input, select, textarea, .lf-console-save) { transition: color 80ms, background-color 80ms, border-color 80ms !important; }
+  button:active { transform: none !important; }
+}

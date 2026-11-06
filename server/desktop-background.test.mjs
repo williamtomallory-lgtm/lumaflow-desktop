@@ -11,7 +11,7 @@ function fixture(overrides = {}) {
 test('background hiding retains the window and running service, restores drafts, and close-to-tray is opt-in', async () => {
   const f = fixture(); let prevented = false;
   f.controller.closeRequested({ preventDefault() { prevented = true; } }); assert.equal(prevented, false);
-  const result = await f.controller.enter({ closeToTray: true }); assert.equal(result.working, false); assert.equal(result.hidden, true); assert.equal(f.stopped, 0); assert.deepEqual(f.saved, { closeToTray: true });
+  const result = await f.controller.enter({ closeToTray: true }); assert.equal(result.working, false); assert.equal(result.hidden, true); assert.equal(f.stopped, 0); assert.deepEqual(f.saved, { closeToTray: true, backgroundOnStart: false });
   f.controller.restore(); assert.equal(f.controller.snapshot().hidden, false);
   f.controller.closeRequested({ preventDefault() { prevented = true; } }); await new Promise(resolve => setImmediate(resolve)); assert.equal(prevented, true); assert.equal(f.controller.snapshot().hidden, true);
   f.controller.beginQuit(); prevented = false; f.controller.closeRequested({ preventDefault() { prevented = true; } }); assert.equal(prevented, false);
@@ -33,4 +33,15 @@ test('connection detection and hosting are separate and lock/sleep states remain
   f.setRuntime({ isRunning: true }); assert.equal(f.controller.snapshot().connection.label, '已连接');
   f.controller.setEnvironment({ locked: true }); assert.equal(f.controller.snapshot().canHide, false); assert.equal(f.controller.snapshot().statusLabel, '电脑已锁定');
   f.controller.setEnvironment({ locked: false, suspended: true }); assert.equal(f.controller.snapshot().statusLabel, '电脑已休眠');
+});
+
+test('background-on-start can be configured while stopped and only hides on an explicit start transition', async () => {
+  const f = fixture(); f.setRuntime({ isRunning: false, operationMode: 'agent' });
+  await f.controller.setPreferences({ backgroundOnStart: true });
+  assert.equal(f.controller.snapshot().hidden, false); assert.equal(f.controller.snapshot().backgroundOnStart, true);
+  f.setRuntime({ isRunning: true }); await new Promise(resolve => setImmediate(resolve));
+  assert.equal(f.controller.snapshot().hidden, true); assert.equal(f.stopped, 0);
+  f.controller.restore(); f.controller.runtimeChanged(); await new Promise(resolve => setImmediate(resolve));
+  assert.equal(f.controller.snapshot().hidden, false);
+  await f.controller.setPreferences({ closeToTray: true }); assert.equal(f.controller.snapshot().backgroundOnStart, true);
 });

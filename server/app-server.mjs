@@ -15,6 +15,11 @@ import { createInboxService } from './inbox-service.mjs';
 import { messageContext } from './message-context.mjs';
 import { createLocalChatsService } from './local-chats-service.mjs';
 import release from '../release.mjs';
+import { replyPolicy, validateReplyPolicy } from './reply-policy.mjs';
+import { createRecognitionService } from './wechat-recognition-service.mjs';
+import { createReceptionService } from './reception-service.mjs';
+import { createLayaService } from './laya-service.mjs';
+import { layaNavigation } from './laya-navigation.mjs';
 
 const HOST = '127.0.0.1';
 const PORT = 18745;
@@ -89,11 +94,14 @@ async function extractDocument(filePath, extension) {
   return result;
 }
 
-export function createLocalServer({ dataDirectory = path.join(rootDirectory, 'data'), replyHandler } = {}) {
+export function createLocalServer({ dataDirectory = path.join(rootDirectory, 'data'), replyHandler, port = PORT, recognitionCapture, recognitionRecognize, previewHandler, layaService } = {}) {
   const store = createStore(dataDirectory);
   const { state } = store;
   const gatewayStatus = createGatewayStatus();
+  const laya = layaService || createLayaService();
   const knowledgeService = createKnowledgeService({ store, extractDocument });
+  const recognitionService = createRecognitionService({store,capture:recognitionCapture,recognize:recognitionRecognize});
+  const receptionService = createReceptionService({store,generate:previewHandler});
   const inboxService = createInboxService({ store });
   const localChatsService = createLocalChatsService({ store, generate: async (messages, signal) => {
     const { generateText } = await import('./model-adapter.mjs');
@@ -138,6 +146,14 @@ export function createLocalServer({ dataDirectory = path.join(rootDirectory, 'da
     const supplied = Buffer.from(authorization.startsWith('Bearer ') ? authorization.slice(7) : ''); const expected = Buffer.from(store.token);
     if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) throw fail('需要本地访问令牌', 401, 'LOCAL_AUTH_REQUIRED');
     const body = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) ? await readBody(req) : {};
+    if (p === '/local/laya/status' && method === 'GET') return ok(laya.status());
+    if (p === '/local/laya/start' && method === 'POST') return ok(await laya.start());
+    if (p === '/local/laya/decide' && method === 'POST') {
+      if (!body.questions || typeof body.questions !== 'object' || Array.isArray(body.questions) || Object.keys(body.questions).length > 8) throw fail('请提供1至8个判断问题。');
+      return ok(await laya.decide(body.state, body.questions, { signal: req.localAbortSignal, timeoutMs: 5000 }));
+    }
+    if (p.startsWith('/local/wechat/')) return ok(await recognitionService.handle({pathname:p,method,body,signal:req.localAbortSignal}));
+    if (p==='/local/reception'||p.startsWith('/local/reception/'))return ok(await receptionService.handle({pathname:p,method,body,signal:req.localAbortSignal}));
     if (p === '/local/inbox' || p.startsWith('/local/inbox/')) return ok(inboxService.handle({ pathname: p, method, query, body }));
     if (p === '/local/chats' || p.startsWith('/local/chats/')) return ok(await localChatsService.handle({ pathname: p, method, body, signal: req.localAbortSignal }));
     if (p === '/local/knowledge' || p.startsWith('/local/knowledge/') || p === '/local/teaching' || p.startsWith('/local/teaching/')) {
@@ -153,6 +169,13 @@ export function createLocalServer({ dataDirectory = path.join(rootDirectory, 'da
     }
     const session = () => ({ token: store.token, expires_at: now() + 366 * 86400, profile: state.profile, local: true });
     if (method === 'GET' && p === '/local/session') return ok(session());
+    if (p === '/local/reply-policy' && ['GET', 'PUT'].includes(method)) {
+      const agent = state.agents.find(item => item.id === Number(query.get('agent_id')));
+      if (!agent) throw fail('Agent不存在', 404);
+      if (method === 'PUT') { agent.reply_policy = validateReplyPolicy(body, state.resources, agent.id); agent.updated_at = now(); store.save(); }
+      return ok({ policy: replyPolicy({ ...agent.reply_policy, company_name: agent.reply_policy?.company_name || state.profile.company_name }),
+        images: state.resources.filter(item => item.agent_id === agent.id && item.purpose === 'agent' && item.kind === 'image').map(item => ({ id: item.id, name: item.name || item.file_name })) });
+    }
     if (method === 'GET' && p === '/local/config') return ok({ config: publicConfig(state.config), capabilities: { knowledge_formats: knowledgeFormats, knowledge_ocr: false, legacy_binary_office: false, chat_archive: 'local_txt_zip', memory_auto_summarization: 'local_decision_log', learning: false } });
     if (method === 'GET' && p === '/local/gateway/status') {
       const selected = state.config.providers.find(item => item.id === state.config.selectedProviderId);
@@ -207,7 +230,7 @@ export function createLocalServer({ dataDirectory = path.join(rootDirectory, 'da
       return ok({ article }, '本地使用与隐私说明');
     }
     if (['login', 'register'].includes(endpoint) && method === 'POST') return ok(session(), '已进入独立本地身份');
-    if (endpoint === 'profile' && method === 'GET') return ok({ profile: { ...state.profile, total_request_count: state.requests.length } });
+    if (endpoint === 'profile' && method === 'GET') return ok({ profile: { ...state.profile, total_request_count: state.requests.filter(record=>!record.observed_only).length } });
     if (endpoint === 'profile/update' && method === 'POST') {
       for (const key of ['display_name', 'company_name', 'email', 'mobile']) if (typeof body[key] === 'string') state.profile[key] = body[key].slice(0, 500);
       store.save(); return ok({ profile: state.profile }, '本地资料已保存');
@@ -375,30 +398,61 @@ export function createLocalServer({ dataDirectory = path.join(rootDirectory, 'da
     }
     if (endpoint === 'reply/responses' && method === 'POST') {
       const platform = supportedPlatform(query.get('platform') || body.platform || 'wechat'); const agent = store.selectedAgent(platform); if (!agent) throw fail('请先选择平台Agent');
-      const provider = state.config.providers.find(item => item.id === state.config.selectedProviderId); if (!provider) throw fail('请先配置模型API', 503);
+      const provider = state.config.providers.find(item => item.id === state.config.selectedProviderId);
       const handler = replyHandler || (await import('./model-adapter.mjs')).handleReply;
+      if (body.local_context?.navigation_only === true) {
+        const {extractUnreadCandidates}=await import('./model-adapter.mjs');
+        const recognition=await recognitionService.read();
+        const explicit=[...(recognition?.chats||[]),...(state.receptionChatTypes||[])],titles=new Set(explicit.map(x=>String(x.title).normalize('NFKC').replace(/\s*\(\d+\)$/u,'').trim()));
+        const known=[...state.requests.filter(r=>r.platform==='wechat'&&['private','group'].includes(r.message_context?.conversation_type)&&!titles.has(String(r.conversation_title).normalize('NFKC').replace(/\s*\(\d+\)$/u,'').trim())).map(r=>({title:r.conversation_title,type:r.message_context.conversation_type})),...explicit];
+        const local = platform === 'wechat' ? await layaNavigation({ observation: body.local_context.navigation_observation,
+          rule: state.rules.find(r=>r.platform===platform), known, laya, signal: req.localAbortSignal }) : null;
+        if (local) return { local_navigation: local };
+        if (!provider) throw fail('本地证据不足，请配置视觉模型以核对会话。', 503);
+        return {local_navigation:await extractUnreadCandidates({requestBody:body,rule:state.rules.find(r=>r.platform===platform),known,config:{...state.config,provider},signal:AbortSignal.any([AbortSignal.timeout(18000),req.localAbortSignal])})};
+      }
+      if (!provider) throw fail('请先配置模型API', 503);
+      if (body.local_context?.observation_only === true) {
+        const { extractKnowledgeQuery } = await import('./model-adapter.mjs');
+        const observation=await extractKnowledgeQuery({ requestBody: body, rule: state.rules.find(r => r.platform === platform), config: { ...state.config, provider }, signal: AbortSignal.any([AbortSignal.timeout(body.local_context.sync_visible_messages?60000:15000), req.localAbortSignal]) });
+        let sync;
+        if(platform==='wechat'&&body.local_context.sync_visible_messages===true&&observation?.visible_messages?.length){
+          const {ingestVisibleMessages}=await import('./visible-messages.mjs');
+          sync=ingestVisibleMessages(store,{sourceRecord:{id:randomUUID(),platform,occurred_at:now(),conversation_title:observation.conversation,conversation_external_id:String(query.get('conversation_external_id')||''),account_label:(state.rules.find(rule=>rule.platform===platform)?.self_names||[]).join('、').slice(0,300),message_context:messageContext(observation.message_context)},messages:observation.visible_messages,snapshotId:body.local_context.visible_snapshot_id});
+        }
+        if(sync)try{inboxService.cleanup();}catch{}
+        return {local_observation:observation,...(sync?{local_visible_sync:sync}:{})};
+      }
       const title = String(query.get('conversation_title') || body.conversation_title || '');
       body.local_context = { ...(body.local_context || {}), conversation_title: title, conversation_external_id: String(query.get('conversation_external_id') || body.conversation_external_id || ''), conversation_type: String(query.get('conversation_type') || body.conversation_type || '') };
-      const matchingKnowledge = store.searchKnowledge(agent.id, `${title} ${JSON.stringify(body).slice(0, 6000)}`);
-      // Screenshots may have no textual query yet. Supply a bounded first context rather than claiming OCR search.
-      const knowledge = matchingKnowledge.length ? matchingKnowledge : store.searchKnowledge(agent.id, '', 10);
+      // Select evidence from the observed question inside the adapter; never search base64 or fill misses with arbitrary documents.
+      const knowledge = [];
       const started = Date.now(); const record = { id: randomUUID(), platform, occurred_at: now(), decision: '', latency_ms: 0 };
       try {
-        const result = await handler({ requestBody: body, platform, agent: { ...agent, operation_instructions: (await getTeachingService()).instructions(agent.id) }, rule: state.rules.find(r => r.platform === platform), knowledge,
-          ...(state.knowledge.some(document => document.agent_id === agent.id && document.extraction_status === 'ready') ? {
-            retrieveKnowledge: (query, conversation) => store.searchKnowledge(agent.id, `${conversation} ${query}`, 10, { customerContext: conversation }),
-          } : {}),
+        const result = await handler({ requestBody: body, platform, agent: { ...agent, reply_policy: replyPolicy({ ...agent.reply_policy, company_name: agent.reply_policy?.company_name || state.profile.company_name }), operation_instructions: (await getTeachingService()).instructions(agent.id) }, rule: {...state.rules.find(r => r.platform === platform),...(platform==='wechat'?{known_chat_types:state.receptionChatTypes||[]}: {})}, knowledge,
+          retrieveKnowledge: (query, conversation) => store.searchKnowledge(agent.id, query, 4, { customerContext: conversation }),
+          onObservation: async observation => {
+            if(platform!=='wechat'||body.local_context?.sync_visible_messages!==true)return;
+            const {ingestVisibleMessages}=await import('./visible-messages.mjs');
+            const sourceRecord={...record,conversation_title:observation.conversation,conversation_external_id:body.local_context.conversation_external_id||'',account_label:(state.rules.find(rule=>rule.platform===platform)?.self_names||[]).join('、').slice(0,300),message_context:messageContext(observation.message_context)};
+            const sync=ingestVisibleMessages(store,{sourceRecord,messages:observation.visible_messages,snapshotId:body.local_context.visible_snapshot_id,pendingIncoming:observation.observed_incoming||observation.query||''});
+            if(sync.incomingIds.length)record.visible_incoming_ids=sync.incomingIds;
+            if(sync.ids.length)record.history_order_at=sync.observedAt+(sync.ids.length+1)/1000;
+            record.visible_sync={inserted:sync.inserted,reused:sync.reused};
+          },
           resources: state.resources.filter(r => r.agent_id === agent.id && r.purpose === 'agent'), memories: state.memories.filter(m => m.platform === platform && (!title || m.conversation_title === title)), config: { ...state.config, provider }, signal: AbortSignal.any([AbortSignal.timeout(180000), req.localAbortSignal]) });
         record.decision = responseDecision(result); record.latency_ms = Date.now() - started;
         record.model_request_id = result.local_decision?.request_id || '';
         record.conversation_title = title || String(result.local_decision?.conversation || '').slice(0, 300); record.conversation_external_id = body.local_context.conversation_external_id;
-        record.incoming_summary = String(result.local_decision?.incoming_summary || '').slice(0, 1000);
+        record.incoming_summary = String(result.local_decision?.incoming_summary || '').slice(0, 8000);
         record.message_context = messageContext(result.local_decision?.message_context);
         record.account_label = (state.rules.find(rule => rule.platform === platform)?.self_names || []).join('、').slice(0, 300);
         record.retrieval_query = result.local_retrieval?.query || '';
         record.knowledge_sources = result.local_retrieval?.sources || [];
+        record.timing = result.local_timing || {};
+        record.grounding = result.local_grounding || {};
         record.draft_text = (result.local_decision?.contents || []).filter(item => item.type === 'text').map(item => item.text).join('\n').slice(0, 8000);
-        state.requests.push(record); store.save(); return result;
+        state.requests.push(record); store.save(); try{inboxService.cleanup();}catch{} return result;
       } catch (error) { record.error = String(error.message || '模型请求失败').slice(0, 2000); record.error_code = error.code || ''; record.status_code = error.statusCode || 502; record.latency_ms = Date.now() - started; state.requests.push(record); store.save(); throw error; }
     }
     if (endpoint === 'reply/execution-result' && method === 'POST') { state.executions.push({ ...body, recorded_at: now(), local_record_id: randomUUID() }); store.save(); return ok({}, '本地执行回执已记录'); }
@@ -419,9 +473,10 @@ export function createLocalServer({ dataDirectory = path.join(rootDirectory, 'da
     res.setHeader('content-security-policy', "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'");
     try {
       if (!['127.0.0.1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress)) throw fail('只接受本机连接', 403);
-      if (![`${HOST}:${PORT}`, `localhost:${PORT}`].includes(String(req.headers.host || ''))) throw fail('主机地址无效', 403);
+      const listeningPort=server.address()?.port||port;
+      if (![`${HOST}:${PORT}`, `localhost:${PORT}`,`${HOST}:${listeningPort}`,`localhost:${listeningPort}`].includes(String(req.headers.host || ''))) throw fail('主机地址无效', 403);
       const origin = req.headers.origin;
-      if (origin && ![`http://${HOST}:${PORT}`, `http://localhost:${PORT}`].includes(origin)) throw fail('拒绝非本机来源请求', 403, 'LOCAL_ORIGIN_REJECTED');
+      if (origin && ![`http://${HOST}:${PORT}`, `http://localhost:${PORT}`,`http://${HOST}:${listeningPort}`,`http://localhost:${listeningPort}`].includes(origin)) throw fail('拒绝非本机来源请求', 403, 'LOCAL_ORIGIN_REJECTED');
       if (origin) res.setHeader('access-control-allow-origin', origin);
       if (req.method === 'OPTIONS') { res.setHeader('access-control-allow-methods', 'GET,POST,PUT,DELETE,OPTIONS'); res.setHeader('access-control-allow-headers', 'Authorization,Content-Type'); res.writeHead(204); return res.end(); }
       if (req.url.includes('..') || /%2e|%5c/i.test(req.url)) throw fail('请求路径无效', 400);
@@ -435,7 +490,11 @@ export function createLocalServer({ dataDirectory = path.join(rootDirectory, 'da
     }
   });
   server.requestTimeout = 210000;
-  return { server, store, listen: () => new Promise((resolve, reject) => { server.once('error', reject); server.listen(PORT, HOST, () => { server.off('error', reject); resolve(server); }); }) };
+  server.once('listening', () => {
+    if (path.resolve(dataDirectory) === path.join(rootDirectory, 'data') && laya.status().installed) void laya.start().catch(() => {});
+  });
+  server.once('close', () => laya.stop());
+  return { server, store, laya, listen: () => new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, HOST, () => { server.off('error', reject); resolve(server); }); }) };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

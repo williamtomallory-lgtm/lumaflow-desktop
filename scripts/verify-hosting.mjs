@@ -71,8 +71,8 @@ try {
   }, { moduleURL: pathToFileURL(path.join(root, 'app/resources/app/out/main/desktop-background.mjs')).href, icon: path.join(root, 'branding/logo.ico'), actual });
   await page.locator('.lf-runtime-chip').filter({ hasText: '已连接' }).waitFor();
   const composer = page.locator('.lf-runtime-page .composer textarea'); await composer.waitFor(); await composer.fill('合成后台草稿不丢失');
-  await page.getByRole('button', { name: '后台托管', exact: true }).click(); const background = page.getByRole('dialog', { name: '后台托管', exact: true }); await background.getByRole('checkbox').check(); await page.screenshot({ path: path.join(root, 'verification/hosting-background-dialog.png') });
-  await background.getByRole('button', { name: '收起到托盘', exact: true }).click();
+  await page.getByRole('button', { name: '后台托管', exact: true }).click(); const background = page.getByRole('dialog', { name: '后台托管', exact: true }); await background.getByRole('checkbox', { name: '托管期间关闭窗口时，也收起到系统托盘', exact: true }).check(); await page.screenshot({ path: path.join(root, 'verification/hosting-background-dialog.png') });
+  await background.getByRole('button', { name: '保存并收起到托盘', exact: true }).click();
   await page.waitForFunction(async () => (await window.lumaflow.localBackgroundGet()).hidden);
   assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isDestroyed()), false);
   assert.equal(await app.evaluate(() => globalThis.__fakeStopCalls), 0);

@@ -1,0 +1,80 @@
+.lf-contacts-picker {
+  width:min(1120px,100%);
+  height:min(820px,calc(100dvh - 48px));
+  max-height:calc(100dvh - 48px);
+  background:#f6f8f7;
+}
+.lf-contacts-picker .lf-modal-header {padding:16px 22px}
+.lf-contacts-picker .lf-modal-body {
+  display:flex;flex-direction:column;flex:1;gap:12px;
+  min-height:0;overflow:hidden;padding:16px 22px;
+}
+.lf-contacts-picker .lf-contact-intro {flex-shrink:0;margin:0;color:#64756b;font-size:12px;line-height:1.6}
+.lf-contacts-picker .lf-contact-manual {flex-shrink:0;margin:0;gap:8px}
+.lf-contacts-picker .lf-contact-manual input {min-height:38px}
+.lf-contacts-picker .lf-contact-manual select {min-height:38px;max-width:150px}
+.lf-contacts-picker .lf-button {min-height:36px;padding:8px 13px;font-size:12px}
+.lf-contacts-picker .lf-contact-toolbar {flex-shrink:0}
+.lf-contacts-picker .lf-contact-toolbar .lf-actions {margin:0;gap:8px;flex-wrap:wrap}
+.lf-contacts-picker .lf-contact-toolbar .lf-button-content {display:flex;align-items:center;gap:7px}
+.lf-contacts-picker .lf-contact-status {
+  display:flex;align-items:center;gap:8px;min-height:25px;flex-shrink:0;
+  color:#65786b;font-size:12px;line-height:1.5;
+}
+.lf-contacts-picker .lf-contact-status>i {width:6px;height:6px;border-radius:50%;background:#7d9e86;flex-shrink:0}
+.lf-contacts-picker .lf-contact-status>.lf-button {margin-left:auto;min-height:25px;padding:2px 7px;border:0;background:transparent;color:#286044}
+.lf-contacts-picker .lf-contact-message {flex-shrink:0;max-height:54px;overflow:auto;margin:0;padding:8px 11px;font-size:12px;border-radius:7px;line-height:1.55}
+.lf-contacts-picker .lf-contact-browser {
+  flex:1;min-height:140px;margin:0;align-items:stretch;
+  grid-template-columns:minmax(220px,.9fr) minmax(270px,1.15fr);gap:14px;
+}
+.lf-contacts-picker .lf-contact-preview-panel,
+.lf-contacts-picker .lf-contact-list-panel {
+  display:flex;flex-direction:column;min-height:0;min-width:0;
+  background:#fff;border:1px solid #dce5df;border-radius:10px;overflow:hidden;
+}
+.lf-contacts-picker .lf-contact-pane-heading {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 10px;flex-shrink:0;min-height:45px;padding:10px 13px;border-bottom:1px solid #edf1ee;box-sizing:border-box}
+.lf-contacts-picker .lf-contact-pane-heading h3 {font-size:13px;color:#263d2e;margin:0}
+.lf-contacts-picker .lf-contact-pane-heading>span {font-size:11px;color:#7a8b80;line-height:1.5}
+.lf-contacts-picker .lf-recent-scroll {flex:1;min-height:0;max-height:none;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;background:#f3f6f4}
+.lf-contacts-picker .lf-recent-image {max-width:none;width:100%;border:0;border-radius:0;min-height:100%}
+.lf-contacts-picker .lf-recent-image>img {opacity:1;filter:none}
+.lf-contacts-picker .lf-contact-hit {touch-action:pan-y}
+.lf-contacts-picker .lf-contact-rows {flex:1;min-height:0;max-height:none;overflow:auto;padding:0 13px;overscroll-behavior:contain;scrollbar-gutter:stable}
+.lf-contacts-picker .lf-contact-search {flex-shrink:0;margin:10px 13px 0;width:calc(100% - 26px);box-sizing:border-box;border:1px solid #e0e8e2;border-radius:7px;min-height:34px;padding:7px 10px;font:12px 'Microsoft YaHei UI','Segoe UI',sans-serif;color:#294b35;background:#f9fbfa}
+.lf-contacts-picker .lf-contact-row {min-height:60px;box-sizing:border-box;padding:9px 0;gap:8px}
+.lf-contacts-picker .lf-contact-row.selected {background:#f0f7f2}
+.lf-contacts-picker .lf-contact-row label {flex:1;font-size:12px;line-height:1.6;cursor:pointer}
+.lf-contacts-picker .lf-contact-row label>span {min-width:0;overflow-wrap:anywhere}
+.lf-contacts-picker .lf-contact-row input[type=checkbox] {width:15px;height:15px;flex-shrink:0;margin:0 1px 0 2px;accent-color:#286044}
+.lf-contacts-picker .lf-contact-row select {width:102px;min-height:32px;font-size:11px}
+.lf-contacts-picker .lf-contact-empty {display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;min-height:170px;height:100%;box-sizing:border-box;padding:22px 18px;color:#829689;text-align:center;font-size:12px;line-height:1.7}
+.lf-contacts-picker .lf-contact-empty strong {font-weight:500;color:#597460}
+.lf-contacts-picker .lf-modal-footer {padding:12px 22px;background:#fff}
+.lf-contacts-picker .lf-modal-actions {gap:10px;align-items:center}
+.lf-contacts-picker .lf-modal-actions .lf-contact-selection {display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex:0 0 100%;border:0;margin:0;padding:0}
+.lf-contacts-picker .lf-contact-selection>strong {margin:0;font-size:12px;white-space:nowrap}
+.lf-contacts-picker .lf-contact-selection>.lf-button {min-height:25px;padding:2px 6px;border:0;background:transparent;color:#73877b}
+.lf-contacts-picker .lf-contact-selection>div {display:flex;flex:1;min-width:0;max-height:48px;overflow:auto;gap:6px;margin:0;flex-wrap:wrap}
+.lf-contacts-picker .lf-contact-selection>div>button {padding:3px 7px;font-size:11px}
+.lf-contacts-picker .lf-modal-actions>.lf-footnote {margin:0;flex:1;font-size:11px;color:#778a7d}
+@media(max-width:850px) {
+  .lf-contacts-picker .lf-modal-body {padding:13px;gap:10px}
+  .lf-contacts-picker .lf-contact-browser {grid-template-columns:minmax(185px,.85fr) minmax(225px,1.15fr);gap:10px}
+  .lf-contacts-picker .lf-contact-pane-heading>span {font-size:10px}
+  .lf-contacts-picker .lf-contact-manual>input {flex-basis:auto}
+}
+@media(max-width:560px) {
+  .lf-contacts-picker {height:calc(100dvh - 26px);max-height:calc(100dvh - 26px)}
+  .lf-contacts-picker .lf-contact-manual>input {flex-basis:100%}
+  .lf-contacts-picker .lf-contact-browser {grid-template-columns:minmax(130px,.75fr) minmax(175px,1.25fr);gap:8px}
+  .lf-contacts-picker .lf-contact-pane-heading {padding:8px}
+  .lf-contacts-picker .lf-contact-pane-heading>span {display:none}
+  .lf-contacts-picker .lf-contact-row {align-items:flex-start;flex-direction:column;gap:5px}
+  .lf-contacts-picker .lf-contact-row select {margin-left:22px}
+}
+@media(max-height:620px) {
+  .lf-contacts-picker .lf-modal-body {overflow:auto}
+  .lf-contacts-picker .lf-contact-browser {flex:none;height:240px}
+  .lf-contacts-picker .lf-contact-intro {display:none}
+}
