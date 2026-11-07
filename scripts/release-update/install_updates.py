@@ -30,7 +30,7 @@ PROGRAM_ROOTS = {
     "package.json", "package-lock.json", "release.mjs", "README.md",
     "CHANGELOG.md", "NOTICE.md", "DESIGN.md",
 }
-PROGRAM_FILES = {"启动LumaFlow.ps1", "启动本地版.ps1", "停止本地版.ps1"}
+PROGRAM_FILES = {"启动LumaFlow.ps1", "启动本地版.ps1", "启动免费模型网关.ps1", "停止本地版.ps1"}
 PROTECTED_DIRS = {"data", "gateway", "logs", "verification", ".local-data"}
 
 
