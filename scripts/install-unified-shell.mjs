@@ -130,7 +130,10 @@ function RuntimeChat({onRuntimeState}) {`);
   renderer = renderer.slice(0, timelineEnd) + renderer.slice(timelineEnd).replace('      )) })', '      )) : jsxRuntimeExports.jsx(LumaChatWelcome,{state}) })');
   const htmlPath = path.join(unpacked, 'out/renderer/index.html');
   let html = await fs.readFile(htmlPath, 'utf8');
-  html = html.replace("media-src 'self' blob:", "media-src 'self' blob:; frame-src http://127.0.0.1:18745");
+  // The test server intentionally uses an ephemeral loopback port. Keep the
+  // embedded settings page local-only while allowing both that port and the
+  // normal 18745 service port.
+  html = html.replace("media-src 'self' blob:", "media-src 'self' blob:; frame-src http://127.0.0.1:*");
   html = html.replace('</head>', '<link rel="stylesheet" href="./assets/lf-workspace/unified.css"></head>');
   // Validate every patch before changing any generated file.
   await fs.writeFile(mainPath, main);

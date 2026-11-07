@@ -44,8 +44,14 @@
       if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !$('custom').hidden && !$('save').disabled) { event.preventDefault(); $('form').requestSubmit(); }
     });
     const systemMotion = () => { if (parent === window) document.documentElement.dataset.lfMotion = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'reduced' : 'standard'; }; systemMotion();
-    window.addEventListener('message', event => { if (event.source === parent && ['null', 'file://', location.origin].includes(event.origin) && event.data?.type === 'lf:motion') document.documentElement.dataset.lfMotion = event.data.reduced ? 'reduced' : 'standard'; });
+    const announceReady = () => { if (parent !== window) { try { parent.postMessage({ type: 'lf:model-settings-ready' }, '*'); } catch {} } };
+    window.addEventListener('message', event => {
+      if (event.source !== parent) return;
+      if (event.data?.type === 'lf:model-settings-ping') announceReady();
+      if (['null', 'file://', location.origin].includes(event.origin) && event.data?.type === 'lf:motion') document.documentElement.dataset.lfMotion = event.data.reduced ? 'reduced' : 'standard';
+    });
     matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', systemMotion);
+    announceReady();
   }
   window.LumaSettings = { confirm: confirmAction, validate, clearValidation, setDirty, busy, install };
 })();

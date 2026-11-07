@@ -1,0 +1,79 @@
+name: LumaFlow remote update
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "已发布的稳定版本标签，例如 v1.0.0"
+        required: true
+        type: string
+      verify_only:
+        description: "只下载并验证程序包，不修改远程电脑"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lumaflow-remote-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    if: vars.LUMAFLOW_UPDATER_ENABLED == 'true' && ((github.event_name == 'release' && !github.event.release.draft && !github.event.release.prerelease) || (github.event_name == 'workflow_dispatch' && startsWith(inputs.tag, 'v')))
+    runs-on: [self-hosted, Windows, X64, lumaflow-updater]
+    timeout-minutes: 45
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}
+      LUMAFLOW_UPDATE_CONFIG: ${{ vars.LUMAFLOW_UPDATE_CONFIG }}
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout the exact published tag
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Verify remote updater configuration
+        shell: powershell
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:LUMAFLOW_UPDATE_CONFIG)) {
+            throw 'Repository variable LUMAFLOW_UPDATE_CONFIG is not configured on the remote updater.'
+          }
+          if (-not (Test-Path -LiteralPath $env:LUMAFLOW_UPDATE_CONFIG -PathType Leaf)) {
+            throw "Remote updater configuration does not exist: $env:LUMAFLOW_UPDATE_CONFIG"
+          }
+          $config = Get-Content -LiteralPath $env:LUMAFLOW_UPDATE_CONFIG -Raw | ConvertFrom-Json
+          if ([string]::IsNullOrWhiteSpace($config.python_exe) -or -not (Test-Path -LiteralPath $config.python_exe -PathType Leaf)) {
+            throw 'Remote updater config must point python_exe at the utility Python with psutil.'
+          }
+          "PYTHON_EXE=$($config.python_exe)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Download the matching release assets
+        shell: powershell
+        run: |
+          $download = Join-Path $env:RUNNER_TEMP ("lumaflow-update-" + $env:GITHUB_RUN_ID)
+          New-Item -ItemType Directory -Force -Path $download | Out-Null
+          & $env:PYTHON_EXE scripts/release-update/download_release.py --tag $env:RELEASE_TAG --output $download | Tee-Object (Join-Path $download 'download-result.json')
+          if ($LASTEXITCODE -ne 0) { throw "Release download failed with exit code $LASTEXITCODE." }
+          "UPDATE_DIR=$download" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Verify the program package
+        shell: powershell
+        run: |
+          $release = Get-Content -LiteralPath (Join-Path $env:UPDATE_DIR 'release.json') -Raw | ConvertFrom-Json
+          & $env:PYTHON_EXE scripts/release-update/install_updates.py --package $release.package --report $release.report --expected-version $release.version --verify-only
+          if ($LASTEXITCODE -ne 0) { throw "Program verification failed with exit code $LASTEXITCODE." }
+
+      - name: Install the verified program package
+        if: ${{ github.event_name == 'release' || !inputs.verify_only }}
+        shell: powershell
+        run: |
+          $release = Get-Content -LiteralPath (Join-Path $env:UPDATE_DIR 'release.json') -Raw | ConvertFrom-Json
+          & $env:PYTHON_EXE scripts/release-update/install_updates.py --config $env:LUMAFLOW_UPDATE_CONFIG --package $release.package --report $release.report --expected-version $release.version
+          if ($LASTEXITCODE -ne 0) { throw "Program installation failed with exit code $LASTEXITCODE." }

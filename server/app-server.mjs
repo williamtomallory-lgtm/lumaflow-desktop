@@ -1,3 +1,4 @@
+import { poolConfiguration, poolStatus } from './model-pool.mjs';
 import http from 'node:http';
 import path from 'node:path';
 import { readFile, writeFile, unlink } from 'node:fs/promises';
@@ -45,10 +46,11 @@ function validateProvider(raw, previous) {
   const model = String(raw.model || '').trim();
   if (!model) throw fail('请填写模型名称');
   return { id: String(raw.id || randomUUID()), name: String(raw.name || model).trim().slice(0, 120), baseUrl, model, apiStyle,
+    supportsVision: raw.supportsVision === undefined ? previous?.supportsVision !== false : raw.supportsVision === true,
     apiKey: raw.clearApiKey ? '' : (typeof raw.apiKey === 'string' && raw.apiKey && !raw.apiKey.startsWith('••') ? raw.apiKey : previous?.apiKey || '') };
 }
 function publicConfig(config) {
-  return { ...config, providers: config.providers.map(({ apiKey, ...provider }) => ({ ...provider, hasApiKey: Boolean(apiKey) })) };
+  return { ...config, modelPool: poolConfiguration(config), providers: config.providers.map(({ apiKey, ...provider }) => ({ ...provider, hasApiKey: Boolean(apiKey) })) };
 }
 function secureFile(store, storageName) {
   if (typeof storageName !== 'string' || !/^[a-f0-9-]{36}\.[a-z0-9]{1,12}$/i.test(storageName)) throw fail('文件路径无效', 400);
@@ -177,6 +179,7 @@ export function createLocalServer({ dataDirectory = path.join(rootDirectory, 'da
         images: state.resources.filter(item => item.agent_id === agent.id && item.purpose === 'agent' && item.kind === 'image').map(item => ({ id: item.id, name: item.name || item.file_name })) });
     }
     if (method === 'GET' && p === '/local/config') return ok({ config: publicConfig(state.config), capabilities: { knowledge_formats: knowledgeFormats, knowledge_ocr: false, legacy_binary_office: false, chat_archive: 'local_txt_zip', memory_auto_summarization: 'local_decision_log', learning: false } });
+    if (method === 'GET' && p === '/local/model-pool/status') return ok(poolStatus(state.config));
     if (method === 'GET' && p === '/local/gateway/status') {
       const selected = state.config.providers.find(item => item.id === state.config.selectedProviderId);
       return ok({ ...await gatewayStatus(), selected: selected ? { id: selected.id, name: selected.name, model: selected.model, baseUrl: selected.baseUrl } : null });
@@ -198,7 +201,12 @@ export function createLocalServer({ dataDirectory = path.join(rootDirectory, 'da
       if (new Set(providers.map(item => item.id)).size !== providers.length) throw fail('模型连接ID重复');
       const selectedProviderId = String(source.selectedProviderId || providers[0].id);
       if (!providers.some(item => item.id === selectedProviderId)) throw fail('选中的模型连接不存在');
-      state.config = { selectedProviderId, providers }; store.save();
+      const rawPool = source.modelPool ?? state.config.modelPool ?? { enabled: false, providerIds: [] };
+      if (typeof rawPool !== 'object' || rawPool === null || Array.isArray(rawPool) || typeof rawPool.enabled !== 'boolean' || !Array.isArray(rawPool.providerIds) || rawPool.providerIds.some(id => typeof id !== 'string')) throw fail('自动选择池配置无效');
+      const modelPool = { enabled: rawPool.enabled, providerIds: [...new Set(rawPool.providerIds)].filter(id => providers.some(provider => provider.id === id)) };
+      if (source.modelPool && rawPool.providerIds.some(id => !providers.some(provider => provider.id === id))) throw fail('选择池包含不存在的连接');
+      if (modelPool.enabled && !modelPool.providerIds.length) throw fail('请先为自动选择池添加至少一个连接');
+      state.config = { selectedProviderId, providers, modelPool }; store.save();
       return ok({ config: publicConfig(state.config) }, '模型设置已保存在本机');
     }
     if (method === 'POST' && ['/local/providers/test', '/local/test-provider'].includes(p)) {
@@ -409,12 +417,12 @@ export function createLocalServer({ dataDirectory = path.join(rootDirectory, 'da
           rule: state.rules.find(r=>r.platform===platform), known, laya, signal: req.localAbortSignal }) : null;
         if (local) return { local_navigation: local };
         if (!provider) throw fail('本地证据不足，请配置视觉模型以核对会话。', 503);
-        return {local_navigation:await extractUnreadCandidates({requestBody:body,rule:state.rules.find(r=>r.platform===platform),known,config:{...state.config,provider},signal:AbortSignal.any([AbortSignal.timeout(18000),req.localAbortSignal])})};
+        return {local_navigation:await extractUnreadCandidates({requestBody:body,rule:state.rules.find(r=>r.platform===platform),known,config:state.config,signal:AbortSignal.any([AbortSignal.timeout(18000),req.localAbortSignal])})};
       }
       if (!provider) throw fail('请先配置模型API', 503);
       if (body.local_context?.observation_only === true) {
         const { extractKnowledgeQuery } = await import('./model-adapter.mjs');
-        const observation=await extractKnowledgeQuery({ requestBody: body, rule: state.rules.find(r => r.platform === platform), config: { ...state.config, provider }, signal: AbortSignal.any([AbortSignal.timeout(body.local_context.sync_visible_messages?60000:15000), req.localAbortSignal]) });
+        const observation=await extractKnowledgeQuery({ requestBody: body, rule: state.rules.find(r => r.platform === platform), config: state.config, signal: AbortSignal.any([AbortSignal.timeout(body.local_context.sync_visible_messages?60000:15000), req.localAbortSignal]) });
         let sync;
         if(platform==='wechat'&&body.local_context.sync_visible_messages===true&&observation?.visible_messages?.length){
           const {ingestVisibleMessages}=await import('./visible-messages.mjs');
@@ -440,7 +448,7 @@ export function createLocalServer({ dataDirectory = path.join(rootDirectory, 'da
             if(sync.ids.length)record.history_order_at=sync.observedAt+(sync.ids.length+1)/1000;
             record.visible_sync={inserted:sync.inserted,reused:sync.reused};
           },
-          resources: state.resources.filter(r => r.agent_id === agent.id && r.purpose === 'agent'), memories: state.memories.filter(m => m.platform === platform && (!title || m.conversation_title === title)), config: { ...state.config, provider }, signal: AbortSignal.any([AbortSignal.timeout(180000), req.localAbortSignal]) });
+          resources: state.resources.filter(r => r.agent_id === agent.id && r.purpose === 'agent'), memories: state.memories.filter(m => m.platform === platform && (!title || m.conversation_title === title)), config: state.config, signal: AbortSignal.any([AbortSignal.timeout(180000), req.localAbortSignal]) });
         record.decision = responseDecision(result); record.latency_ms = Date.now() - started;
         record.model_request_id = result.local_decision?.request_id || '';
         record.conversation_title = title || String(result.local_decision?.conversation || '').slice(0, 300); record.conversation_external_id = body.local_context.conversation_external_id;

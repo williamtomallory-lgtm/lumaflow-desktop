@@ -6,6 +6,19 @@ import { detectPlatformPresence } from './platform-presence.mjs';
 
 export async function installDesktopBackground({ icon, window: getWindow, runtime: getRuntime, subscribe, stop, detectPresence = detectPlatformPresence }) {
   const preferencePath = path.join(app.getPath('userData'), 'desktop-preferences.json');
+  const updateStatePath = path.join(app.getPath('userData'), 'update-state.json');
+  let updateStateQueue = Promise.resolve();
+  function publishUpdateState() {
+    const state = controller.snapshot();
+    const value = JSON.stringify({ pid: process.pid, updatedAt: Date.now(), running: state.running,
+      working: state.working, pending: state.pending, recording: Boolean(state.recording), quitting: state.quitting });
+    updateStateQueue = updateStateQueue.catch(() => {}).then(async () => {
+      await fs.mkdir(path.dirname(updateStatePath), { recursive: true });
+      const temporary = updateStatePath + '.tmp';
+      await fs.writeFile(temporary, value, { mode: 0o600 });
+      await fs.rename(temporary, updateStatePath);
+    }).catch(() => {});
+  }
   let preferences = {}, tray, menu, lastMenu = '', quitPending = false;
   try { preferences = JSON.parse(await fs.readFile(preferencePath, 'utf8')); } catch (failure) { if (failure.code !== 'ENOENT') console.error('LumaFlow desktop preferences could not be read:', failure.code || failure.name); }
   const attached = new WeakSet(), registered = [];
@@ -40,7 +53,7 @@ export async function installDesktopBackground({ icon, window: getWindow, runtim
   const controller = createBackgroundController({ window: getWindow, runtime: getRuntime, tray: ensureTray, stop, preferences,
     savePreferences: async value => { await fs.mkdir(path.dirname(preferencePath), { recursive: true }); const temporary = preferencePath + '.tmp'; await fs.writeFile(temporary, JSON.stringify(value), { mode: 0o600 }); await fs.rename(temporary, preferencePath); },
     notify: (title, content) => { try { if (process.platform === 'win32') ensureTray().displayBalloon({ title: 'LumaFlow · ' + title, content, iconType: 'info', respectQuietTime: true }); } catch {} },
-    publish: state => { updateTray(state); const win = getWindow(); if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send('local:background-state', state); },
+    publish: state => { updateTray(state); publishUpdateState(); const win = getWindow(); if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send('local:background-state', state); },
   });
   globalThis.lumaEnsureRecoveryTray=()=>ensureTray();
   const handle = (channel, action) => { registered.push(channel); ipcMain.handle(channel, (event, payload) => { if (event.sender !== getWindow()?.webContents || event.senderFrame !== event.sender.mainFrame) throw new Error('后台操作仅允许主窗口使用。'); return action(payload); }); };
@@ -50,12 +63,13 @@ export async function installDesktopBackground({ icon, window: getWindow, runtim
   async function detect() { if (detecting) return; detecting = true; const platform = getRuntime()?.platform || 'wechat'; try { const result = await detectPresence(platform); if (!disposed && platform === getRuntime()?.platform) controller.setConnection({ ...result, platform }); } finally { detecting = false; } }
   const unsubscribe = subscribe(() => { controller.runtimeChanged(); const platform = getRuntime()?.platform || 'wechat'; if (platform !== lastPlatform) { lastPlatform = platform; void detect(); } });
   void detect(); const detector = setInterval(() => void detect(), 8000); detector.unref();
+  const updateHeartbeat = setInterval(publishUpdateState, 5000); updateHeartbeat.unref(); publishUpdateState();
   const quitStarted = () => controller.beginQuit(); app.on('before-quit', quitStarted);
   const events = [['lock-screen', () => controller.setEnvironment({ locked: true })], ['unlock-screen', () => controller.setEnvironment({ locked: false })], ['suspend', () => controller.setEnvironment({ suspended: true })], ['resume', () => controller.setEnvironment({ suspended: false })]];
   for (const [name, handler] of events) powerMonitor.on(name, handler);
   if (preferences.closeToTray) { try { ensureTray(); } catch (failure) { controller.fail(failure); } }
   return { controller, get tray() { return tray; }, get menu() { return menu; },
     attachWindow(win) { if (attached.has(win)) return; attached.add(win); win.webContents.setBackgroundThrottling(false); win.on('close', event => controller.closeRequested(event)); win.on('show', () => controller.emit()); win.on('hide', () => controller.emit()); },
-    dispose() { disposed = true; clearInterval(detector); unsubscribe?.(); for (const channel of registered) ipcMain.removeHandler(channel); app.removeListener('before-quit', quitStarted); for (const [name, handler] of events) powerMonitor.removeListener(name, handler); if (tray && !tray.isDestroyed()) tray.destroy(); },
+    dispose() { disposed = true; clearInterval(updateHeartbeat); clearInterval(detector); unsubscribe?.(); for (const channel of registered) ipcMain.removeHandler(channel); app.removeListener('before-quit', quitStarted); for (const [name, handler] of events) powerMonitor.removeListener(name, handler); if (tray && !tray.isDestroyed()) tray.destroy(); },
   };
 }

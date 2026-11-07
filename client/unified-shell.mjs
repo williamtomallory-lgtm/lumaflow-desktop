@@ -47,15 +47,43 @@ export function createUnifiedComponents(ui) {
       [...pages.current].map(([name, content]) => h('section', { className: 'lf-unified-page ' + (name === 'plan' ? 'lf-model-page' : ''), hidden: section !== name, 'aria-label': labels[name] || name, key: name }, React.isValidElement(content) ? React.cloneElement(content, { isActive: name === section }) : content)));
   }
   function ModelSettingsPanel() {
-    const [url, setURL] = React.useState(''), [error, setError] = React.useState(''), [loaded, setLoaded] = React.useState(false);
+    const [url, setURL] = React.useState(''), [error, setError] = React.useState(''), [loaded, setLoaded] = React.useState(false), [ready, setReady] = React.useState(false), [attempt, setAttempt] = React.useState(0);
+    const frameRef = React.useRef(null);
     React.useEffect(() => {
       let active = true;
-      api.localModelPage().then(unwrap).then(data => { if (active) setURL(data.url); }).catch(failure => { if (active) setError(failure.message); });
+      setURL(''); setLoaded(false); setReady(false); setError('');
+      api.localModelPage().then(unwrap).then(data => {
+        if (!data?.url) throw new Error('模型与 API 页面地址为空，请重试。');
+        if (active) setURL(data.url);
+      }).catch(failure => { if (active) setError(failure.message || '模型与 API 页面暂时无法打开，请重试。'); });
       return () => { active = false; };
-    }, []);
+    }, [attempt]);
+    React.useEffect(() => {
+      if (!url) return undefined;
+      let expectedOrigin = '';
+      try { expectedOrigin = new URL(url, window.location.href).origin; } catch { setError('模型与 API 页面地址无效，请重试。'); return undefined; }
+      const receiveReady = event => {
+        if (event.source !== frameRef.current?.contentWindow || event.origin !== expectedOrigin || event.data?.type !== 'lf:model-settings-ready') return;
+        setReady(true); setLoaded(true); setError('');
+        try { frameRef.current.contentWindow.postMessage({ type: 'lf:motion', reduced: reducedMotion() }, expectedOrigin); } catch {}
+      };
+      window.addEventListener('message', receiveReady);
+      return () => window.removeEventListener('message', receiveReady);
+    }, [url]);
+    React.useEffect(() => {
+      if (!url || ready || error) return undefined;
+      const timer = setTimeout(() => setError('模型与 API 页面加载超时，请点击“重试”。'), 8000);
+      return () => clearTimeout(timer);
+    }, [url, ready, error]);
+    const retry = () => setAttempt(value => value + 1);
+    const targetOrigin = (() => { try { return new URL(url, window.location.href).origin; } catch { return ''; } })();
     return h('div', { className: 'lf-inline-model-settings' }, error ? h('p', { className: 'lf-error', role: 'alert' }, error) : null,
-      !loaded && !error ? h('div', { className: 'lf-inline-loading', role: 'status' }, '正在读取模型与 API 设置…') : null,
-      url ? h('iframe', { src: url, title: '模型与 API 设置', className: 'lf-model-iframe', onLoad: event => { setLoaded(true); event.currentTarget.contentWindow.postMessage({ type: 'lf:motion', reduced: reducedMotion() }, 'http://127.0.0.1:18745'); }, referrerPolicy: 'no-referrer' }) : null);
+      error ? h(Button, { className: 'lf-model-retry', onClick: retry }, '重试') : null,
+      !ready && !error ? h('div', { className: 'lf-inline-loading', role: 'status' }, loaded ? '正在确认模型与 API 设置…' : '正在读取模型与 API 设置…') : null,
+      url ? h('iframe', { key: attempt, ref: frameRef, src: url, title: '模型与 API 设置', className: 'lf-model-iframe', onLoad: event => {
+        setLoaded(true);
+        if (targetOrigin) { try { event.currentTarget.contentWindow.postMessage({ type: 'lf:model-settings-ping' }, targetOrigin); } catch {} }
+      }, onError: () => setError('模型与 API 页面加载失败，请点击“重试”。'), referrerPolicy: 'no-referrer' }) : null);
   }
   function ChatWelcome({ state }) {
     return h('div', { className: 'lf-chat-welcome' },

@@ -8,7 +8,7 @@ import release from '../release.mjs';
 const root = path.resolve(import.meta.dirname, '..'), require = createRequire(import.meta.url);
 const { _electron } = require(require.resolve('playwright-core', { paths: [root, path.resolve(root, '../rea-runtime')] }));
 const directory = await fs.mkdtemp(path.join(root, 'verification/v09-ui-'));
-const service = createLocalServer({ dataDirectory: path.join(directory, 'data'), port: 18745 });
+const service = createLocalServer({ dataDirectory: path.join(directory, 'data'), port: 0 });
 const report = { status: 'FAIL', version: release.version, syntheticDataOnly: true, messagesSent: 0, checks: [], views: [], contrastIssues: [], smallText: [] };
 const errors = [];
 let app, page;
@@ -52,15 +52,16 @@ function inspect(rootElement) {
 }
 try {
   await service.listen();
-  const env = { ...process.env, YIJIAN_LOCAL_TOKEN: service.store.token, LUMAFLOW_TEST_PROFILE: path.join(directory, 'profile'), LUMAFLOW_TEST_SERVER: 'http://127.0.0.1:18745' };
+  const testPort = service.server.address().port;
+  const env = { ...process.env, YIJIAN_LOCAL_TOKEN: service.store.token, LUMAFLOW_TEST_PROFILE: path.join(directory, 'profile'), LUMAFLOW_TEST_SERVER: 'http://127.0.0.1:' + testPort };
   delete env.ELECTRON_RUN_AS_NODE;
   app = await _electron.launch({ executablePath: path.join(root, 'app/LumaFlow.exe'), env, timeout: 30000 });
   page = await app.firstWindow(); page.setDefaultTimeout(15000); page.on('pageerror', e => errors.push(e.message));
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1280, 900));
   const nav = page.locator('.settings-nav'), go = label => nav.getByRole('button', { name: label, exact: true }).click();
   await nav.getByRole('button', { name: '消息与回复', exact: true }).waitFor();
-  assert.equal(await page.locator('.lf-brand-version').innerText(), 'V0.9');
-  assert.equal(await app.evaluate(({ app }) => app.getVersion()), '0.9.0');
+  assert.equal(await page.locator('.lf-brand-version').innerText(), release.label);
+  assert.equal(await app.evaluate(({ app }) => app.getVersion()), release.version);
   const sections = [['messages', '消息与回复'], ['reception', '平台设置'], ['agents', 'Agent'], ['knowledge', '知识库'], ['tasks', '任务'], ['archive', '聊天整理'], ['reports', '运行数据'], ['models', '模型与 API'], ['settings', '设置']];
   for (const [name, label] of sections) {
     await go(label);
@@ -68,7 +69,7 @@ try {
     if (name === 'reports') await page.locator('.lf-report-metric').first().waitFor();
     if (name === 'models') {
       const frame = page.frameLocator('.lf-model-iframe');
-      await frame.getByRole('tab', { name: '免费模型池', exact: true }).waitFor();
+      await frame.getByRole('tab', { name: '自动选择池', exact: true }).waitFor();
       await audit('model-pool', frame.locator('body'), false);
       await frame.getByRole('tab', { name: '自定义 API', exact: true }).click();
       await audit('model-custom', frame.locator('body'), false);
@@ -77,7 +78,7 @@ try {
   }
   await audit('navigation', nav, false);
   await audit('header', page.locator('.lf-workspace-header'), false);
-  pass('All nine destinations and both API views render with V0.9 metadata');
+  pass('All nine destinations and both API views render with '+release.label+' metadata');
 
   const tools = page.locator('.lf-workspace-tools');
   await tools.locator('summary').click(); await audit('tools', tools);

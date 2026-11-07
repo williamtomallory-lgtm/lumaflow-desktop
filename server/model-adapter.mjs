@@ -1,3 +1,4 @@
+import { poolConfiguration, poolCandidates, recordPoolResult } from './model-pool.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { messageContext } from './message-context.mjs';
 import { replyPolicyPrompt, applyPaymentReply } from './reply-policy.mjs';
@@ -190,6 +191,26 @@ function redact(message, provider) {
 }
 
 async function invoke(messages, { config = {}, signal, json = false } = {}) {
+  if (poolConfiguration(config).enabled && !config.provider) {
+    const vision = messages.some(message => message.content.some(part => part.type === 'image_url'));
+    const candidates = poolCandidates(config, vision);
+    if (!candidates.length) throw new ModelAdapterError(vision ? '自动选择池中没有当前可用的视觉连接，请检查池成员或稍后重试。' : '自动选择池暂时没有可用连接，请检查池成员或稍后重试。', 503, 'MODEL_POOL_UNAVAILABLE');
+    let lastError;
+    for (const provider of candidates) {
+      if (signal?.aborted) throw new ModelAdapterError('模型请求已取消。', 499, 'MODEL_CANCELLED');
+      const started = Date.now();
+      try {
+        const result = await invoke(messages, { config: { ...config, provider: { ...provider, timeoutMs: Math.min(provider.timeoutMs || 45000, 45000) } }, signal, json });
+        recordPoolResult(config, provider.id, started);
+        return result;
+      } catch (error) {
+        if (signal?.aborted || error.code === 'MODEL_CANCELLED') throw error;
+        recordPoolResult(config, provider.id, started, error);
+        lastError = error;
+      }
+    }
+    throw lastError;
+  }
   const provider = selectProvider(config);
   const key = `${provider.baseUrl}\0${provider.model}`;
   let queue = providerQueues.get(key);
@@ -252,7 +273,7 @@ async function invokeImmediately(messages, { config = {}, signal, json = false }
     try { envelope = JSON.parse(raw); } catch { throw new ModelAdapterError(`模型服务返回无效 JSON（HTTP ${response.status}）。`, 502, 'INVALID_MODEL_RESPONSE'); }
     if (!response.ok) {
       const detail = redact(envelope?.error?.message ?? envelope?.message ?? '', provider);
-      if (response.status === 429) throw new ModelAdapterError('当前可用的免费视觉模型已限流或额度暂不可用，请稍候重试或添加其他平台的 Key。', 429, 'MODEL_RATE_LIMITED');
+      if (response.status === 429) throw new ModelAdapterError('当前模型连接已限流或额度暂不可用，请稍候重试或调整选择池。', 429, 'MODEL_RATE_LIMITED');
       throw new ModelAdapterError(`模型服务返回 HTTP ${response.status}${detail ? `：${detail}` : '。'}`, 502, 'MODEL_UPSTREAM_ERROR');
     }
     const text = outputText(envelope, style);

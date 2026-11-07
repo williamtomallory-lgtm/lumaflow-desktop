@@ -44,11 +44,16 @@ export function createInteractionComponents(ui) {
       };
       const fromFrame = event => {
         const frame = document.querySelector('.lf-model-iframe');
-        if (event.source !== frame?.contentWindow || event.origin !== 'http://127.0.0.1:18745' || event.data?.type !== 'lf:shortcut') return;
+        let origin = ''; try { origin = new URL(frame?.src || '', window.location.href).origin; } catch {}
+        if (event.source !== frame?.contentWindow || !origin || event.origin !== origin || event.data?.type !== 'lf:shortcut') return;
         if (event.data.command === 'palette' && !activeDialog()) { setQuery(''); setIndex(0); setOpen(true); }
       };
       const errorFeedback = event => setError(String(event.detail || '操作未完成，请重试。'));
-      const motionChanged = () => document.querySelector('.lf-model-iframe')?.contentWindow.postMessage({ type: 'lf:motion', reduced: reducedMotion() }, 'http://127.0.0.1:18745');
+      const motionChanged = () => {
+        const frame = document.querySelector('.lf-model-iframe'); if (!frame) return;
+        let origin = ''; try { origin = new URL(frame.src, window.location.href).origin; } catch {}
+        if (origin) frame.contentWindow?.postMessage({ type: 'lf:motion', reduced: reducedMotion() }, origin);
+      };
       document.addEventListener('keydown', keydown); nav?.addEventListener('keydown', navigationKeys); window.addEventListener('message', fromFrame); media.addEventListener('change', update); window.addEventListener('lf:action-error', errorFeedback);
       window.addEventListener('lf:motion-change', motionChanged);
       return () => { document.removeEventListener('keydown', keydown); nav?.removeEventListener('keydown', navigationKeys); window.removeEventListener('message', fromFrame); media.removeEventListener('change', update); window.removeEventListener('lf:action-error', errorFeedback); window.removeEventListener('lf:motion-change', motionChanged); };

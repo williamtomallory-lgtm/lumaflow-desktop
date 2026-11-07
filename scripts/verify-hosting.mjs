@@ -3,14 +3,19 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
+import { createLocalServer } from '../server/app-server.mjs';
 
 const root = path.resolve(import.meta.dirname, '..'), require = createRequire(import.meta.url);
 const { _electron } = require(require.resolve('playwright-core', { paths: [root, path.resolve(root, '../rea-runtime')] }));
-const env = { ...process.env, YIJIAN_LOCAL_TOKEN: (await fs.readFile(path.join(root, 'data/local-token.txt'), 'utf8')).trim(), LUMAFLOW_TEST_PROFILE: path.join(root, 'verification/hosting-profile') }; delete env.ELECTRON_RUN_AS_NODE;
+const directory = await fs.mkdtemp(path.join(root, 'verification/hosting-'));
+const service = createLocalServer({ dataDirectory: path.join(directory, 'data'), port: 0 });
 const report = { status: 'FAIL', checks: [], messagesSent: false, syntheticDataOnly: true }, errors = [];
 const pass = name => { report.checks.push(name); console.log('PASS: ' + name); };
 let app, page;
 try {
+  await service.listen();
+  const testPort = service.server.address().port;
+  const env = { ...process.env, YIJIAN_LOCAL_TOKEN: service.store.token, LUMAFLOW_TEST_PROFILE: path.join(directory, 'profile'), LUMAFLOW_TEST_SERVER: 'http://127.0.0.1:' + testPort }; delete env.ELECTRON_RUN_AS_NODE;
   app = await _electron.launch({ executablePath: path.join(root, 'app/LumaFlow.exe'), env, timeout: 30000 });
   page = await app.firstWindow(); page.setDefaultTimeout(15000); page.on('pageerror', error => errors.push(error.message));
   const nav = page.locator('.settings-nav'); await nav.getByRole('button', { name: '消息与回复', exact: true }).waitFor();
@@ -71,7 +76,8 @@ try {
   }, { moduleURL: pathToFileURL(path.join(root, 'app/resources/app/out/main/desktop-background.mjs')).href, icon: path.join(root, 'branding/logo.ico'), actual });
   await page.locator('.lf-runtime-chip').filter({ hasText: '已连接' }).waitFor();
   const composer = page.locator('.lf-runtime-page .composer textarea'); await composer.waitFor(); await composer.fill('合成后台草稿不丢失');
-  await page.getByRole('button', { name: '后台托管', exact: true }).click(); const background = page.getByRole('dialog', { name: '后台托管', exact: true }); await background.getByRole('checkbox', { name: '托管期间关闭窗口时，也收起到系统托盘', exact: true }).check(); await page.screenshot({ path: path.join(root, 'verification/hosting-background-dialog.png') });
+  const tools = page.locator('.lf-workspace-tools'); await tools.locator('summary').click();
+  await tools.getByRole('button', { name: '后台托管', exact: true }).click(); const background = page.getByRole('dialog', { name: '后台托管', exact: true }); await background.getByRole('checkbox', { name: '托管期间关闭窗口时，也收起到系统托盘', exact: true }).check(); await page.screenshot({ path: path.join(root, 'verification/hosting-background-dialog.png') });
   await background.getByRole('button', { name: '保存并收起到托盘', exact: true }).click();
   await page.waitForFunction(async () => (await window.lumaflow.localBackgroundGet()).hidden);
   assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isDestroyed()), false);
@@ -81,7 +87,7 @@ try {
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close()); await page.waitForFunction(async () => (await window.lumaflow.localBackgroundGet()).hidden);
   await app.evaluate(() => globalThis.__fakeHost.tray.emit('click')); await page.waitForFunction(async () => !(await window.lumaflow.localBackgroundGet()).hidden);
   pass('Real tray hide/restore and close-to-tray retain window identity, background events and unsaved draft');
-  await page.evaluate(() => window.lumaflow.localBackgroundRecording(true)); assert.equal(await page.getByRole('button', { name: '后台托管', exact: true }).isDisabled(), true); await page.evaluate(() => window.lumaflow.localBackgroundRecording(false));
+  await page.evaluate(() => window.lumaflow.localBackgroundRecording(true)); await tools.locator('summary').click(); assert.equal(await tools.getByRole('button', { name: '后台托管', exact: true }).isDisabled(), true); await page.evaluate(() => window.lumaflow.localBackgroundRecording(false));
   await app.evaluate(() => globalThis.__fakeHost.controller.setConnection({ status: 'not-open' })); await page.locator('.lf-runtime-chip').filter({ hasText: '未打开' }).waitFor();
   await app.evaluate(() => globalThis.__fakeHost.controller.setConnection({ status: 'window-open' })); await page.locator('.lf-runtime-chip').filter({ hasText: '已连接' }).waitFor();
   await app.evaluate(() => globalThis.__fakeHost.menu.items.find(item => item.label === '停止托管并返回').click()); await page.waitForFunction(async () => !(await window.lumaflow.localBackgroundGet()).running);
@@ -89,4 +95,4 @@ try {
   pass('Recording guard, connection changes and tray Stop use separate truthful states; actual WeChat executor never started');
   assert.deepEqual(errors, []); report.consoleErrors = errors; report.status = 'PASS';
 } catch (error) { report.error = error.stack; report.consoleErrors = errors; process.exitCode = 1; await page?.screenshot({ path: path.join(root, 'verification/hosting-failure.png') }).catch(() => {}); }
-finally { await fs.writeFile(path.join(root, 'verification/hosting.json'), JSON.stringify({ ...report, verifiedAt: new Date().toISOString() }, null, 2)); console.log(JSON.stringify(report)); if (app) { await app.evaluate(() => globalThis.__fakeHost?.dispose()).catch(() => {}); await app.close(); } }
+finally { await fs.writeFile(path.join(root, 'verification/hosting.json'), JSON.stringify({ ...report, verifiedAt: new Date().toISOString() }, null, 2)); console.log(JSON.stringify(report)); if (app) { await app.evaluate(() => globalThis.__fakeHost?.dispose()).catch(() => {}); await app.close(); } if (service.server.listening) { service.server.closeAllConnections(); await new Promise(resolve => service.server.close(resolve)); } }
