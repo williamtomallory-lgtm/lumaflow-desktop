@@ -1,113 +1,124 @@
-"""Manual fallback for a slow GitHub CDN; official release digests remain authoritative."""
+"""Receive one encrypted catalog batch on the authorized LumaFlow computer."""
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
 import re
+import secrets
 import socket
 import subprocess
-import sys
-import time
-from urllib.parse import urlsplit
-from urllib.request import Request, ProxyHandler, build_opener
+from tempfile import TemporaryDirectory
+from urllib.parse import urlencode, urlsplit
+from urllib.request import Request, urlopen
+from zipfile import ZipFile
 
-import download_release
 import install_updates
+from knowledge_intake import DECRYPT
 
-assert socket.gethostname().upper() == 'PC-20240909DGOQ'
-tag = os.environ['RELEASE_TAG']
-assert re.fullmatch(r'v\d+\.\d+\.\d+', tag)
-version = tag[1:]
-base = os.environ['LUMAFLOW_TRANSFER_BASE'].rstrip('/')
-url = urlsplit(base)
-assert url.scheme == 'https' and url.hostname.endswith('.trycloudflare.com')
-assert not (url.username or url.password or url.query or url.fragment)
-assert re.fullmatch('/[a-f0-9]{64}', url.path)
-opener = build_opener(ProxyHandler({}))
-config_path = Path(os.environ['LUMAFLOW_UPDATE_CONFIG']).resolve()
-config = install_updates.read_config(config_path)
-root = config['root']
-directory = Path(os.environ['RUNNER_TEMP']) / ('lumaflow-transfer-' + tag)
-directory.mkdir(exist_ok=True)
-release = download_release.request_json('/repos/' + download_release.REPOSITORY + '/releases/tags/' + tag, os.environ['GITHUB_TOKEN'])
-assert release['tag_name'] == tag and not release['draft'] and not release['prerelease']
-assets = {asset['name']: asset for asset in release['assets']}
 
-def transfer(name, target, maximum):
-    count = 0
-    with opener.open(base + '/' + name, timeout=60) as response, target.open('wb') as output:
-        while block := response.read(256 * 1024):
-            count += len(block)
-            assert count <= maximum
-            output.write(block)
-    return hashlib.file_digest(target.open('rb'), 'sha256').hexdigest()
+def main():
+    if socket.gethostname().upper() != 'PC-20240909DGOQ':
+        raise RuntimeError('Wrong catalog import computer')
+    address, key, digest = os.environ['LUMAFLOW_TRANSFER_BASE'].split('|')
+    url = urlsplit(address)
+    if url.scheme != 'https' or not url.hostname.endswith('.trycloudflare.com') or url.query or url.fragment or url.username:
+        raise ValueError('Invalid transfer address')
+    if not all(re.fullmatch(r'[a-f0-9]{64}', field) for field in (key, digest)) or not re.fullmatch(r'/[a-f0-9]{64}', url.path):
+        raise ValueError('Invalid transfer credentials')
+    config = install_updates.read_config(Path(os.environ['LUMAFLOW_UPDATE_CONFIG']))
+    root = config['root']
+    token = config['token_file'].read_text(encoding='utf-8-sig').strip()
+    origin = 'http://127.0.0.1:18745'
+    auth = {'Authorization': 'Bearer ' + token}
 
-def post(name, content):
-    with opener.open(Request(base + '/' + name, data=content, method='POST'), timeout=30):
+    def request(route, body=None, extra=None):
+        with urlopen(Request(origin + route, data=body, headers={**auth, **(extra or {})}), timeout=60) as response:
+            return json.load(response)['data']
+
+    health = request('/local/health')
+    if health['product'] != 'LumaFlow':
+        raise RuntimeError('Local knowledge service is unavailable')
+    state = json.loads((root/'data/local-state.json').read_text(encoding='utf-8-sig'))
+    agent = int(state['selectedAgents']['wechat'])
+    if not any(a['id']==agent for a in state['agents']):
+        raise ValueError('Active WeChat Agent is unavailable')
+
+    with TemporaryDirectory(prefix='tianzhao-intake-', dir=os.environ['RUNNER_TEMP']) as work:
+        incoming, clear = Path(work)/'encrypted', Path(work)/'catalog.zip'
+        with urlopen(address + '/task-catalog-payload.zip', timeout=90) as response, incoming.open('wb') as target:
+            size = 0
+            while block := response.read(256*1024):
+                size += len(block)
+                if size > 150*1024*1024:
+                    raise ValueError('Catalog bundle exceeds the transfer limit')
+                target.write(block)
+        with incoming.open('rb') as stream:
+            if hashlib.file_digest(stream, 'sha256').hexdigest() != digest:
+                raise ValueError('Catalog checksum mismatch')
+        subprocess.run([str(root/'runtime/node.exe'),'-e',DECRYPT,str(incoming),str(clear)],
+                       env={**install_updates.application_environment(),'LUMAFLOW_INTAKE_KEY':key,
+                            'LUMAFLOW_TRANSFER_BASE':''},check=True,timeout=60,creationflags=0x08000000)
+        with ZipFile(clear) as bundle:
+            if sorted(bundle.namelist()) != ['catalog.json','evidence.zip']:
+                raise ValueError('Unexpected catalog archive')
+            raw, images = bundle.read('catalog.json'), bundle.read('evidence.zip')
+
+    catalog = json.loads(raw)
+    batch = catalog['batch']
+    products = catalog['products']
+    if catalog['kind'] != 'lumaflow-website-library-v1' or not re.fullmatch(r'[0-9]+-[0-9]+',batch) or not products:
+        raise ValueError('Invalid catalog schema')
+    models = {p['model'].upper() for p in products}
+    codes = {p['product_code'].lower() for p in products}
+    if len(models)!=len(products) or len(codes)!=len(products) or '' in models or '' in codes:
+        raise ValueError('Each product must have a distinct verified model and product code')
+    evidence_names = [name for p in products for name in p['evidence']]
+    with ZipFile(io.BytesIO(images)) as archive:
+        if len(evidence_names)!=len(set(evidence_names)) or sorted(archive.namelist())!=sorted(evidence_names) or archive.testzip():
+            raise ValueError('Evidence files do not match the catalog')
+    filename = 'Tianzhao-products-' + batch + '.json'
+    for entry in state['knowledge']:
+        if entry['agent_id']!=agent or entry['file_name']==filename:
+            continue
+        for chunk in entry.get('chunks', []):
+            if chunk.get('product_model','').upper() in models or chunk.get('product_code','').lower() in codes:
+                raise ValueError('A batch product is already indexed under another source')
+
+    def upload(route, filename, title, content, mime, fields):
+        boundary=secrets.token_hex(20)
+        fields={**fields,'agent_id':str(agent),'name':title}
+        pieces=[f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode() for k,v in fields.items()]
+        pieces += [f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{filename}"\r\nContent-Type: {mime}\r\n\r\n'.encode(),
+                   content, f'\r\n--{boundary}--\r\n'.encode()]
+        return request('/client/yijian/'+route,b''.join(pieces),{'Content-Type':'multipart/form-data; boundary='+boundary})
+
+    picture_sha=hashlib.sha256(images).hexdigest()
+    attachment='Tianzhao-evidence-' + batch + '.zip'
+    resource=next((item for item in state['resources'] if item['agent_id']==agent and item.get('sha256')==picture_sha), None)
+    if resource is None:
+        resource=upload('resources/upload', attachment, '天昭灯网详情截图 '+batch, images, 'application/zip',
+                        {'kind':'file','content_description':'商品原始详情和规格截图','usage_scenario':'仅供商品信息核查','restrictions':'只在本机查阅'})['resource']
+    if resource['sha256'] != picture_sha:
+        raise RuntimeError('Evidence checksum mismatch after upload')
+    for product in products:
+        product['evidence_archive'] = attachment
+    raw=json.dumps(catalog,ensure_ascii=False,separators=(',',':')).encode()
+    saved=upload('knowledge/upload',filename,'天昭灯网商品资料 '+batch,raw,'application/json',
+                 {'usage_note':'小程序详情页。显示价格与已选规格对应。原始截图可在 Agent 资料中按压缩包文件名查阅。'})['document']
+    if saved['sha256']!=hashlib.sha256(raw).hexdigest() or saved['index_status']!='ready':
+        raise RuntimeError('Knowledge upload is not indexed')
+    for product in products:
+        matches=request('/local/knowledge?'+urlencode({'agent_id':agent,'query':product['model']}))['matches']
+        if not any(m['id']==saved['id'] and m.get('product_model')==product['model'] and m.get('product_code')==product['product_code'] for m in matches):
+            raise RuntimeError('A batch product failed its lookup check')
+    total=request('/local/knowledge?'+urlencode({'agent_id':agent}))['summary']['products']
+    result={'status':'PASS','host':socket.gethostname(),'batch':batch,'products':len(products),'images':len(evidence_names),
+            'verifiedSearches':len(products),'documentId':saved['id'],'resourceId':resource['id'],'total':total}
+    with urlopen(Request(address+'/report-catalog-intake.json',json.dumps(result).encode(),method='POST'),timeout=30):
         pass
-
-report_file = directory / 'package-report.json'
-digest = transfer('task-v102-report.json', report_file, 2 * 1024 * 1024)
-assert assets['package-report.json']['digest'] == 'sha256:' + digest
-report = json.loads(report_file.read_text(encoding='utf8'))
-assert report['version'] == version
-rows = [row for row in report['artifacts'] if row['name'].endswith('program-update.zip')]
-assert len(rows) == 1
-row = rows[0]
-assert Path(row['name']).name == row['name'] and row['bytes'] < 2**31
-assert assets[row['name']]['digest'] == 'sha256:' + row['sha256']
-package = directory / row['name']
-print('Downloading the verified remote update through the temporary transfer', flush=True)
-assert transfer('task-v102-program.zip', package, row['bytes']) == row['sha256']
-assert package.stat().st_size == row['bytes']
-protected = ['agents', 'knowledge', 'resources', 'config', 'rules', 'executions', 'tasks']
-state_path = root / 'data/local-state.json'
-before = json.loads(state_path.read_text(encoding='utf-8-sig'))
-hashes = {key: install_updates.canonical(before.get(key)) for key in protected}
-
-def launch_for_verification(path):
-    return subprocess.Popen([str(path/'app/LumaFlow.exe'), '--remote-debugging-port=0'], cwd=path/'app', env=install_updates.application_environment()).pid
-
-install_updates.launch_app = launch_for_verification
-result = install_updates.run(root, package, report_file, version, config_path)
-assert result['status'] == 'PASS'
-after = json.loads(state_path.read_text(encoding='utf-8-sig'))
-preserved = {key: install_updates.canonical(after.get(key)) == value for key, value in hashes.items()}
-assert all(preserved.values())
-for _ in range(90):
-    laya = install_updates.local_json(config, '/local/laya/status') or {}
-    if laya.get('ready'):
-        break
-    time.sleep(1)
-assert laya.get('ready') and laya.get('device') == 'cuda'
-result.update(host=socket.gethostname(), preserved=preserved, layaReady=True, messagesSent=0)
-post('report-v102-installed.json', json.dumps(result).encode())
-if result.get('alreadyUpToDate'):
-    post('report-v102-deployment.json', json.dumps(result).encode())
     print(json.dumps(result),flush=True)
-    raise SystemExit(0)
-verify = directory / 'verify-ui.mjs'
-verify.write_text(r'''import fs from 'node:fs/promises';
-const root='D:/LumaFlow-Desktop-v0.6',wait=ms=>new Promise(r=>setTimeout(r,ms));
-let target;for(let i=0;i<40;i++){try{const port=Number((await fs.readFile(root+'/data/client/chromium/DevToolsActivePort','utf8')).split('\n')[0]);target=(await(await fetch('http://127.0.0.1:'+port+'/json/list')).json()).find(t=>t.type==='page'&&t.url.includes('index.html'));if(target)break;}catch{}await wait(500);}
-if(!target)throw Error('Remote app unavailable');const ws=new WebSocket(target.webSocketDebuggerUrl);await new Promise(r=>ws.onopen=r);let next=1;const pending=new Map();ws.onmessage=e=>{const v=JSON.parse(e.data),p=pending.get(v.id);if(p){pending.delete(v.id);clearTimeout(p.timer);v.error?p.reject(Error(v.error.message)):p.resolve(v.result)}};
-const call=(method,params={})=>new Promise((resolve,reject)=>{const id=next++,timer=setTimeout(()=>reject(Error('Remote UI timeout')),12000);pending.set(id,{resolve,reject,timer});ws.send(JSON.stringify({id,method,params}))});
-const evaluate=async expression=>(await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true})).result.value;
-try{
- for(let i=0;i<40;i++){if(await evaluate(`Boolean(window.lumaflow&&document.querySelector('.settings-nav'))`))break;await wait(250);}
- await evaluate(`[...document.querySelectorAll('.settings-nav button')].find(b=>b.textContent.trim()==='任务').click()`);await wait(500);
- await evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='新建任务').click()`);await wait(300);
- await evaluate(`[...document.querySelectorAll('.lf-task-composer-dialog button')].find(b=>b.textContent.trim()==='每周重复').click()`);await wait(500);
- const info=await evaluate(`(async()=>{const state=await window.lumaflow.getState();return {version:document.querySelector('.lf-brand-version')?.textContent,taskEditor:!!document.querySelector('.lf-task-composer-dialog'),weekdays:document.querySelectorAll('.lf-task-weekdays button').length,hasTime:!!document.querySelector('input[aria-label="每周发送时间"]'),running:state.isRunning,horizontalOverflow:document.documentElement.scrollWidth>innerWidth};})()`);
- if(info.version!==process.argv[2]||!info.taskEditor||info.weekdays!==7||!info.hasTime||info.running||info.horizontalOverflow)throw Error('Remote UI verification failed');
- const picture=await call('Page.captureScreenshot',{format:'png'});await fs.writeFile(process.argv[3],Buffer.from(picture.data,'base64'));console.log(JSON.stringify({status:'PASS',...info,messagesSent:0}));
-}finally{ws.close();}
-''', encoding='utf8')
-picture = directory / 'remote-task-editor.png'
-ui = subprocess.run([str(root/'runtime/node.exe'), str(verify), 'V'+version, str(picture)], cwd=root, env=install_updates.application_environment(), capture_output=True, encoding='utf8', errors='replace', timeout=90, creationflags=0x08000000)
-if ui.returncode:
-    raise RuntimeError('Remote UI verification failed; installed version is preserved')
-result['liveUI'] = json.loads(ui.stdout.strip().splitlines()[-1])
-post('report-v102-remote-ui.png', picture.read_bytes())
-post('report-v102-deployment.json', json.dumps(result).encode())
-print(json.dumps(result), flush=True)
+
+
+if __name__ == '__main__':
+    main()
