@@ -38,6 +38,7 @@ function LumaTaskComposer(props) {
   if (!renderer.includes("from './lf-workspace/task-composer.mjs'")) renderer = prefix + renderer;
   renderer = once(renderer, 'jsxRuntimeExports.jsx(CreateTaskDialog, {', 'jsxRuntimeExports.jsx(LumaTaskComposer, {');
   renderer = once(renderer, 'children: formatDateTime$2(task.scheduled_at)', 'children: formatTaskPlan(task)');
+  renderer = once(renderer, 'const result = await window.lumaflow.createTask(payload);', 'const result = await window.lumaflow.createTask(payload);\n      if (!result.ok) throw new Error(result.message || \'任务未保存，请重试。\');');
   await fs.writeFile(rendererPath, renderer);
 
   const htmlPath = path.join(unpacked, 'out/renderer/index.html');

@@ -22,6 +22,9 @@ try {
   await page.getByRole('button', { name: '新建任务', exact: true }).click();
   const dialog = page.locator('.lf-task-composer-dialog'); await dialog.waitFor();
   await dialog.getByLabel('任务名称', { exact: true }).fill('合成每周回访');
+  await dialog.getByLabel('单次发送时间', { exact: true }).fill('');
+  await dialog.getByRole('alert').filter({hasText:'请选择有效'}).waitFor();
+  assert(await dialog.getByRole('button',{name:'创建并计划',exact:true}).isDisabled());
   const choose = dialog.getByRole('button', { name: '选择本地会话' }).first(); await choose.click();
   await dialog.getByLabel('选择 合成客户甲', { exact: true }).check();
   await dialog.getByLabel('搜索本地会话', { exact: true }).fill('项目');
@@ -46,12 +49,18 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
   assert(await dialog.locator('.lf-task-composer-footer').isVisible());
   await page.screenshot({ path: path.join(root, 'verification/task-composer-compact.png') });
+  const save = service.store.save;
+  service.store.save = () => { throw Object.assign(Error('合成保存失败，未创建任务'),{statusCode:503}); };
+  await dialog.getByRole('button', { name: '创建并计划', exact: true }).click();
+  await dialog.getByRole('alert').filter({hasText:'合成保存失败'}).waitFor();
+  assert.equal(service.store.state.tasks.length,0);
+  service.store.save = save;
   await dialog.getByRole('button', { name: '创建并计划', exact: true }).click();
   await dialog.waitFor({ state: 'hidden' });
   const task = service.store.state.tasks.find(task => task.name === '合成每周回访'); assert(task);
   assert.deepEqual(task.targets.sort(), ['合成客户甲', '合成项目群'].sort()); assert.deepEqual(task.schedule.weekdays, [1, 3, 5]); assert.equal(task.schedule.time, '14:45'); assert.equal(task.schedule.kind, 'weekly'); assert.equal(task.schedule.timeZone, 'Asia/Shanghai'); assert(task.scheduled_at > stamp);
   assert.equal((await page.evaluate(() => window.lumaflow.getState())).isRunning, false); assert.deepEqual(errors, []);
-  report.checks.push('Search and multi-select retain choices across filters', 'Daily and workday presets support independent weekday toggles', 'Selecting days preserves the chosen time', 'Server computes the next run and persists the full repeat rule', 'Compact layout keeps footer reachable without horizontal overflow', 'No hosting or real message execution');
+  report.checks.push('An empty single-send time cannot create an immediate task', 'A failed save stays editable and leaves no executable task behind', 'Search and multi-select retain choices across filters', 'Daily and workday presets support independent weekday toggles', 'Selecting days preserves the chosen time', 'Server computes the next run and persists the full repeat rule', 'Compact layout keeps footer reachable without horizontal overflow', 'No hosting or real message execution');
   report.status = 'PASS';
 } catch (error) { report.error = error.stack; report.consoleErrors = errors; process.exitCode = 1; await page?.screenshot({ path: path.join(root, 'verification/task-composer-failure.png') }).catch(() => {}); }
 finally { await app?.close(); service.server.closeAllConnections(); await new Promise(resolve => service.server.close(resolve)); await fs.writeFile(path.join(root, 'verification/task-composer-report.json'), JSON.stringify(report, null, 2)); console.log(JSON.stringify(report)); }

@@ -315,6 +315,11 @@ export function createTaskComposer({ React, h = React?.createElement, confirmAct
       setPreview(null);
       setPreviewError('');
       setPreviewLoading(true);
+      if (schedule.kind === 'once' && (!nextRun || !Number.isFinite(nextRun.getTime()))) {
+        setPreviewError('请选择有效的发送日期与时间；该时区不存在的时间无法创建计划。');
+        setPreviewLoading(false);
+        return () => { cancelled = true; };
+      }
       makeRequest('/local/tasks/preview', 'POST', {
         schedule,
         scheduled_at: nextRun ? Math.floor(nextRun.getTime() / 1000) : undefined,
@@ -322,7 +327,7 @@ export function createTaskComposer({ React, h = React?.createElement, confirmAct
       }).then(result => {
         if (cancelled) return;
         if (!result?.scheduled_at) throw new Error('本机没有返回下一次发送时间。');
-        setPreview(result);
+        setPreview({ ...result, requestSignature: scheduleSignature });
       }).catch(error => {
         if (!cancelled) setPreviewError(error.message || '暂时无法计算下一次发送时间，请重试。');
       }).finally(() => {
@@ -340,7 +345,8 @@ export function createTaskComposer({ React, h = React?.createElement, confirmAct
       ...attachments.map(item => ({ kind: item.kind, resource_id: item.id }))
     ];
     const dirty = Boolean(name.trim() || content.trim() || selected.length || attachments.length || scheduleKind !== 'once' || onceDate !== localDateValue(now) || time !== localTimeValue(now) || timeZone !== initialTimeZone);
-    const previewNextRun = preview?.scheduled_at ? new Date(Number(preview.scheduled_at) * 1000) : null;
+    const previewMatches = preview?.requestSignature === scheduleSignature;
+    const previewNextRun = previewMatches && preview?.scheduled_at ? new Date(Number(preview.scheduled_at) * 1000) : null;
     const scheduleValid = Boolean(nextRun && (scheduleKind !== 'once' || nextRun.getTime() > Date.now()) && previewNextRun);
     const planLabel = scheduleKind === 'weekly'
       ? `${weekdays.length === 7 ? '每天' : weekdays.map(value => WEEKDAYS[value - 1].full).join('、')} ${time}`
@@ -355,6 +361,7 @@ export function createTaskComposer({ React, h = React?.createElement, confirmAct
       if (!dailyLimitValid) errors.dailyLimit = '请输入 1–500 的整数。';
       if (scheduleKind === 'weekly' && !weekdays.length) errors.schedule = '每周至少选择一天。';
       if (!scheduleValid) errors.schedule = scheduleKind === 'once' ? '单次计划必须是未来时间。' : '请填写有效的重复时间。';
+      if (!previewMatches) errors.schedule = '请等待当前计划的时间计算完成。';
       if (previewLoading) errors.schedule = '正在计算下一次发送时间，请稍候。';
       if (previewError) errors.schedule = previewError;
       return errors;
@@ -420,6 +427,7 @@ export function createTaskComposer({ React, h = React?.createElement, confirmAct
         });
       } catch (error) {
         setFormError(error.message || '任务创建失败，请检查后重试。');
+        window.requestAnimationFrame(() => dialogRef.current?.querySelector('.lf-task-top-error')?.scrollIntoView({ block: 'nearest' }));
       } finally {
         setSubmitting(false);
       }
@@ -465,7 +473,7 @@ export function createTaskComposer({ React, h = React?.createElement, confirmAct
             attachments.length ? h('div', { className: 'lf-task-attachments' }, attachments.map(item => h('div', { key: item.id }, h('span', null, item.file_name || '附件'), h('small', null, item.size ? `${Math.max(1, Math.ceil(item.size / 1024))} KB` : ''), h('button', { type: 'button', 'aria-label': `移除 ${item.file_name || '附件'}`, onClick: () => void removeAttachment(item), disabled: submitting }, '×')))) : null,
             h('div', { className: 'lf-task-attachment-actions' }, h('button', { type: 'button', onClick: () => void addAttachment('image'), disabled: submitting }, '添加图片'), h('button', { type: 'button', onClick: () => void addAttachment('file'), disabled: submitting }, '添加文件')),
             h('div', { className: 'lf-task-limit-row' }, h('label', { className: 'lf-task-time-field' }, h('span', null, '每日上限'), h('input', { type: 'number', min: '1', max: '500', step: '1', value: dailyLimit, onChange: event => { setDailyLimit(event.target.value); setDailyError(''); }, 'aria-invalid': Boolean(dailyError), 'aria-label': '每日发送对象上限', disabled: submitting })), h('span', { className: dailyError ? 'lf-task-error' : '' }, dailyError || '用于限制每天主动触达对象数量')))),
-        h('footer', { className: 'lf-task-composer-footer' }, h('div', { className: 'lf-task-plan-summary', role: 'status', 'aria-live': 'polite' }, h('strong', null, scheduleKind === 'weekly' ? '重复计划' : '单次计划'), h('span', null, `${planLabel} · ${previewNextRun ? formatNextRun(previewNextRun, time, schedule.timeZone) : previewLoading ? '正在计算下次时间…' : '下次时间待计算'}`)), h('div', { className: 'lf-task-footer-actions' }, h('button', { type: 'button', className: 'lf-task-cancel-button', onClick: () => void cancel(), disabled: submitting }, '取消'), h('button', { type: 'submit', className: 'desktop-primary-button lf-task-submit', disabled: submitting || previewLoading || Boolean(previewError) || !preview }, submitting ? '正在保存…' : '创建并计划')))
+        h('footer', { className: 'lf-task-composer-footer' }, h('div', { className: 'lf-task-plan-summary', role: 'status', 'aria-live': 'polite' }, h('strong', null, scheduleKind === 'weekly' ? '重复计划' : '单次计划'), h('span', null, `${planLabel} · ${previewNextRun ? formatNextRun(previewNextRun, time, schedule.timeZone) : previewLoading ? '正在计算下次时间…' : '下次时间待计算'}`)), h('div', { className: 'lf-task-footer-actions' }, h('button', { type: 'button', className: 'lf-task-cancel-button', onClick: () => void cancel(), disabled: submitting }, '取消'), h('button', { type: 'submit', className: 'desktop-primary-button lf-task-submit', disabled: submitting || previewLoading || Boolean(previewError) || !previewMatches }, submitting ? '正在保存…' : '创建并计划')))
       )
     );
   }

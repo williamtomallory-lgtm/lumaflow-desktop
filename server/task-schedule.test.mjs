@@ -48,6 +48,7 @@ test('creates a weekly task with one computed first run and preserves once compa
   assert.deepEqual(once.schedule, { kind: 'once', timeZone: 'America/Toronto' });
   assert.equal(once.scheduledAt, now + 30);
   assert.equal(scheduleTaskForCreate({ time_zone_identifier: 'America/Toronto' }, now).scheduledAt, now + 1);
+  assert.throws(() => scheduleTaskForCreate({ schedule:{kind:'once',timeZone:'America/Toronto'} },now),/有效的发送时间/);
   assert.throws(() => scheduleTaskForCreate({ scheduled_at: now, time_zone_identifier: 'America/Toronto' }, now), /晚于当前时间/);
   assert.throws(() => scheduleTaskForCreate({ scheduled_at: now - 1, time_zone_identifier: 'America/Toronto' }, now), /晚于当前时间/);
 });

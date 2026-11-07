@@ -416,7 +416,9 @@ export function createLocalServer({ dataDirectory = path.join(rootDirectory, 'da
       if (!contents.length) throw fail('至少添加一条任务内容');
       const planned = planTask(body);
       const task = { id: randomUUID(), name: String(body.name || '本地任务').slice(0, 160), platform, agent_id: agentId, scheduled_at: planned.scheduledAt, next_run_at: planned.scheduledAt, schedule: planned.schedule, time_zone_identifier: planned.schedule.timeZone, targets, contents, content_summary: String(body.content_summary || ''), daily_limit: Math.max(1, Math.min(500, Number(body.daily_limit) || 20)), next_target_index: 0, next_content_index: 0, completed_target_count: 0, success_count: 0, failure_count: 0, execution_history: [], last_execution_status: '', status: 'scheduled', last_execution_message: '', created_at: now(), updated_at: now() };
-      state.tasks.push(task); store.save(); return ok({ task }, '任务已保存在本机，按所设时间由桌面端执行');
+      state.tasks.push(task);
+      try { store.save(); } catch (error) { state.tasks = state.tasks.filter(item => item.id !== task.id); throw error; }
+      return ok({ task }, '任务已保存在本机，按所设时间由桌面端执行');
     }
     if (endpoint === 'tasks/claim' && method === 'POST') {
       const current = now(); state.tasks.forEach(ensureTaskSchedule);

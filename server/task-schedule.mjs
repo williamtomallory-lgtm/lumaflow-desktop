@@ -105,6 +105,7 @@ export function scheduleTaskForCreate(body, nowEpochSeconds) {
   const fallbackTimeZone = String(body.time_zone_identifier || DEFAULT_TIME_ZONE);
   const schedule = normalizeSchedule(body.schedule || body.repeat, { fallbackTimeZone });
   const requested = Number(body.scheduled_at);
+  if (schedule.kind === 'once' && (body.schedule || body.repeat) && !Number.isFinite(requested)) throw new Error('单次任务需要有效的发送时间');
   const scheduledAt = schedule.kind === 'weekly'
     // The weekly wall-clock rule is authoritative.  Do not trust a client
     // timestamp that may have been calculated in a different time zone.
