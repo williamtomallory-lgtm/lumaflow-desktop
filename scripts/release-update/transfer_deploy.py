@@ -82,6 +82,10 @@ for _ in range(90):
 assert laya.get('ready') and laya.get('device') == 'cuda'
 result.update(host=socket.gethostname(), preserved=preserved, layaReady=True, messagesSent=0)
 post('report-v102-installed.json', json.dumps(result).encode())
+if result.get('alreadyUpToDate'):
+    post('report-v102-deployment.json', json.dumps(result).encode())
+    print(json.dumps(result),flush=True)
+    raise SystemExit(0)
 verify = directory / 'verify-ui.mjs'
 verify.write_text(r'''import fs from 'node:fs/promises';
 const root='D:/LumaFlow-Desktop-v0.6',wait=ms=>new Promise(r=>setTimeout(r,ms));
