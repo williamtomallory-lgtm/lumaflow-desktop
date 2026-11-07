@@ -1,0 +1,224 @@
+/* Compact, keyboard-first task creation surface. Kept scoped so the legacy task list remains stable. */
+.lf-task-composer-backdrop { z-index: 40; }
+.lf-task-composer-dialog {
+  --lf-task-green: var(--settings-accent, #356346);
+  --lf-task-green-soft: var(--settings-accent-soft, #edf4e7);
+  --lf-task-ink: var(--settings-text, #233326);
+  --lf-task-muted: var(--settings-secondary, #66736b);
+  --lf-task-border: var(--settings-border, #dfeae2);
+  width: min(820px, calc(100vw - 32px));
+  height: min(760px, calc(100vh - 24px));
+  max-height: calc(100vh - 24px);
+  border-color: var(--lf-task-border);
+  border-radius: 20px;
+  background: #f7faf8;
+}
+.lf-task-composer-dialog > header,
+.lf-task-composer-dialog > footer { padding: 16px 22px; }
+.lf-task-composer-header { border-bottom: 1px solid var(--lf-task-border); }
+.lf-task-composer-header h3 { color: var(--lf-task-ink); font-size: 17px; letter-spacing: -.01em; }
+.lf-task-composer-header p { color: var(--lf-task-muted) !important; font-size: 12px; line-height: 1.5; }
+.lf-task-composer-header > button,
+.lf-task-cancel-button {
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--lf-task-border);
+  border-radius: 9px;
+  color: var(--lf-task-ink);
+  background: #fff;
+  font-size: 12px;
+  font-weight: 650;
+}
+.lf-task-composer-header > button:hover,
+.lf-task-cancel-button:hover { border-color: #a7c5ae; background: var(--lf-task-green-soft); }
+.lf-task-composer-body {
+  min-height: 0;
+  align-content: start;
+  gap: 10px;
+  padding: 14px 18px 22px;
+  overflow: auto;
+  scrollbar-color: #bfd2c4 transparent;
+}
+.lf-task-composer-body::-webkit-scrollbar { width: 8px; }
+.lf-task-composer-body::-webkit-scrollbar-thumb { border: 2px solid #f7faf8; border-radius: 8px; background: #bfd2c4; }
+.lf-task-section {
+  gap: 11px;
+  padding: 14px 15px;
+  border-color: var(--lf-task-border);
+  border-radius: 13px;
+  box-shadow: 0 1px 2px rgb(35 51 38 / 3%);
+}
+.lf-task-section-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.lf-task-section-heading > div:first-child { display: grid; gap: 2px; }
+.lf-task-section-heading h4 { color: var(--lf-task-ink); font-size: 13px; letter-spacing: .01em; }
+.lf-task-section-note { color: var(--lf-task-muted); font-size: 12px; line-height: 1.4; text-align: right; }
+.lf-task-zone-field { display: grid; gap: 3px; min-width: min(245px, 42%); color: var(--lf-task-muted); font-size: 12px; font-weight: 650; }
+.lf-task-zone-field select { min-height: 30px; padding: 4px 7px; border: 1px solid var(--lf-task-border); border-radius: 8px; color: var(--lf-task-ink); background: #fff; font: inherit; font-size: 12px; }
+.lf-task-section-action,
+.lf-task-time-presets button,
+.lf-task-schedule-shortcuts button,
+.lf-task-attachment-actions button,
+.lf-task-clear {
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--lf-task-border);
+  border-radius: 8px;
+  color: var(--lf-task-green);
+  background: #fff;
+  font-size: 12px;
+  font-weight: 650;
+}
+.lf-task-section-action:hover,
+.lf-task-time-presets button:hover,
+.lf-task-schedule-shortcuts button:hover,
+.lf-task-attachment-actions button:hover,
+.lf-task-clear:hover { border-color: #9ebda7; background: var(--lf-task-green-soft); }
+.lf-task-basic-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(190px, .8fr); gap: 12px; }
+.lf-task-field,
+.lf-task-time-field { display: grid; gap: 6px; min-width: 0; color: var(--lf-task-muted); font-size: 12px; font-weight: 650; }
+.lf-task-field input,
+.lf-task-time-field input,
+.lf-task-manual-row input,
+.lf-task-manual-row select,
+.lf-task-contact-row select,
+.lf-task-section textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 36px;
+  padding: 8px 10px;
+  border: 1px solid var(--lf-task-border);
+  border-radius: 9px;
+  color: var(--lf-task-ink);
+  background: #fff;
+  font: inherit;
+  font-weight: 450;
+}
+.lf-task-section textarea { min-height: 92px; resize: vertical; line-height: 1.6; }
+.lf-task-field input::placeholder,
+.lf-task-manual-row input::placeholder,
+.lf-task-section textarea::placeholder { color: #9ba9a0; }
+.lf-task-field input:focus-visible,
+.lf-task-time-field input:focus-visible,
+.lf-task-manual-row input:focus-visible,
+.lf-task-manual-row select:focus-visible,
+.lf-task-contact-row select:focus-visible,
+.lf-task-section textarea:focus-visible,
+.lf-task-search input:focus-visible { outline: 3px solid rgb(53 99 70 / 16%); border-color: var(--lf-task-green); }
+.lf-task-field [aria-invalid="true"],
+.lf-task-section [aria-invalid="true"] { border-color: #bc5961; box-shadow: 0 0 0 3px rgb(188 89 97 / 10%); }
+.lf-task-platforms { display: flex; flex-wrap: wrap; gap: 6px; }
+.lf-task-platforms button,
+.lf-task-agent-list button,
+.lf-task-repeat-switch button,
+.lf-task-weekdays button {
+  min-height: 36px;
+  padding: 0 11px;
+  border: 1px solid var(--lf-task-border);
+  border-radius: 9px;
+  color: var(--lf-task-ink);
+  background: #fff;
+  font: inherit;
+  font-size: 12px;
+}
+.lf-task-platforms button:hover,
+.lf-task-agent-list button:hover,
+.lf-task-repeat-switch button:hover,
+.lf-task-weekdays button:hover { border-color: #a7c5ae; }
+.lf-task-platforms button.selected,
+.lf-task-agent-list button.selected,
+.lf-task-repeat-switch button.selected,
+.lf-task-weekdays button.selected { border-color: #9fbda7; color: #23563a; background: var(--lf-task-green-soft); box-shadow: inset 0 0 0 1px rgb(53 99 70 / 12%); }
+.lf-task-agent-field { grid-column: 1 / -1; }
+.lf-task-agent-list { display: flex; flex-wrap: wrap; gap: 7px; }
+.lf-task-agent-list button { display: flex; align-items: center; gap: 7px; min-height: 34px; }
+.lf-task-agent-list button strong { font-size: 12px; font-weight: 700; }
+.lf-task-agent-list button small { color: var(--lf-task-muted); font-size: 12px; }
+.lf-task-inline-empty { margin: 0; color: var(--lf-task-muted); font-size: 12px; }
+.lf-task-help { color: var(--lf-task-muted) !important; font-size: 12px; line-height: 1.55; }
+.lf-task-empty-selection { padding: 10px 11px; border: 1px dashed #bdcec2; border-radius: 9px; color: var(--lf-task-muted); background: #fbfdfb; font-size: 12px; }
+.lf-task-chips { display: flex; flex-wrap: wrap; gap: 7px; }
+.lf-task-chip { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; padding: 0 9px; border: 1px solid #c4d8c9; border-radius: 999px; color: #24593c; background: var(--lf-task-green-soft); font-size: 12px; }
+.lf-task-chip strong { max-width: 220px; overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.lf-task-chip span { color: #5d7866; font-size: 12px; }
+.lf-task-chip b { color: #5e7967; font-size: 15px; line-height: 1; }
+.lf-task-recipient-picker { display: grid; gap: 9px; padding: 11px; border: 1px solid #cadbcf; border-radius: 11px; background: #fbfdfb; }
+.lf-task-picker-toolbar { display: flex; align-items: center; gap: 8px; }
+.lf-task-search { display: flex; align-items: center; flex: 1; min-width: 0; min-height: 36px; padding: 0 9px; border: 1px solid var(--lf-task-border); border-radius: 9px; background: #fff; }
+.lf-task-search > span { margin-right: 6px; color: var(--lf-task-green); font-size: 19px; line-height: 1; }
+.lf-task-search input { min-width: 0; flex: 1; padding: 0; border: 0; outline: 0; color: var(--lf-task-ink); background: transparent; font: inherit; font-size: 12px; }
+.lf-task-clear { color: var(--lf-task-muted); white-space: nowrap; }
+.lf-task-manual-row { display: grid; grid-template-columns: minmax(0, 1fr) 86px auto; gap: 7px; }
+.lf-task-manual-row button { min-width: 54px; border: 1px solid #a9c7b1; border-radius: 8px; color: #24593c; background: var(--lf-task-green-soft); font-size: 12px; font-weight: 700; }
+.lf-task-manual-row button:disabled { opacity: .55; cursor: not-allowed; }
+.lf-task-contact-list { display: grid; gap: 4px; max-height: 210px; overflow: auto; }
+.lf-task-contact-row { display: grid; grid-template-columns: minmax(0, 1fr) 86px; align-items: center; gap: 8px; min-height: 42px; padding: 4px 7px; border-radius: 8px; }
+.lf-task-contact-row:hover,
+.lf-task-contact-row.selected { background: #eef6ef; }
+.lf-task-contact-row > label { display: flex; align-items: center; min-width: 0; gap: 8px; cursor: pointer; }
+.lf-task-contact-row input { width: 16px; height: 16px; margin: 0; accent-color: var(--lf-task-green); }
+.lf-task-contact-row label > span { display: grid; min-width: 0; gap: 2px; }
+.lf-task-contact-row strong { overflow: hidden; color: var(--lf-task-ink); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.lf-task-contact-row small { overflow: hidden; color: var(--lf-task-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.lf-task-contact-row select { min-height: 30px; padding: 4px 6px; font-size: 12px; }
+.lf-task-picker-status,
+.lf-task-picker-empty { margin: 0; padding: 13px; color: var(--lf-task-muted); text-align: center; font-size: 12px; }
+.lf-task-preview-error { display: flex; align-items: center; justify-content: space-between; gap: 9px; }
+.lf-task-preview-error button { min-height: 28px; padding: 0 9px; border: 1px solid #d3b0b4; border-radius: 8px; color: #91404a; background: #fff5f5; font-size: 12px; font-weight: 700; }
+.lf-task-error { margin: 0; color: #a6424e !important; font-size: 12px; line-height: 1.5; }
+.lf-task-top-error { padding: 8px 10px; border: 1px solid rgb(166 66 78 / 20%); border-radius: 8px; background: #fff3f4; }
+.lf-task-repeat-switch { display: inline-grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: min(270px, 100%); padding: 3px; border-radius: 10px; background: #edf3ee; }
+.lf-task-repeat-switch button { min-height: 32px; border-color: transparent; background: transparent; }
+.lf-task-repeat-switch button.selected { border-color: #bfd4c5; background: #fff; box-shadow: 0 2px 7px rgb(35 51 38 / 8%); }
+.lf-task-weekdays { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.lf-task-weekdays button { min-width: 0; padding: 0; border-radius: 999px; }
+.lf-task-schedule-shortcuts,
+.lf-task-time-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.lf-task-time-field { max-width: 180px; }
+.lf-task-once-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, .5fr); gap: 10px; }
+.lf-task-time-presets { padding-top: 1px; }
+.lf-task-schedule-shortcuts button { min-height: 28px; color: var(--lf-task-muted); }
+.lf-task-time-presets button { min-height: 28px; color: var(--lf-task-muted); }
+.lf-task-attachments { display: grid; gap: 5px; }
+.lf-task-attachments > div { display: grid; grid-template-columns: minmax(0, 1fr) auto 28px; align-items: center; gap: 8px; min-height: 36px; padding: 0 8px 0 10px; border-radius: 8px; background: #f3f8f4; font-size: 12px; }
+.lf-task-attachments > div > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lf-task-attachments small { color: var(--lf-task-muted); font-size: 12px; }
+.lf-task-attachments button { width: 28px; height: 28px; border: 0; border-radius: 7px; color: #8c4f58; background: transparent; font-size: 17px; }
+.lf-task-attachments button:hover { background: #fff0f1; }
+.lf-task-attachment-actions { display: flex; gap: 6px; }
+.lf-task-attachment-actions button { min-height: 29px; color: var(--lf-task-muted); }
+.lf-task-limit-row { display: flex; align-items: end; justify-content: space-between; gap: 12px; }
+.lf-task-limit-row > span { max-width: 60%; color: var(--lf-task-muted); font-size: 12px; line-height: 1.5; text-align: right; }
+.lf-task-composer-footer { position: relative; z-index: 1; align-items: center; border-top: 1px solid var(--lf-task-border); box-shadow: 0 -8px 18px rgb(35 51 38 / 4%); }
+.lf-task-plan-summary { display: grid; min-width: 0; gap: 3px; margin-right: auto; }
+.lf-task-plan-summary strong { color: var(--lf-task-ink); font-size: 12px; }
+.lf-task-plan-summary span { overflow: hidden; color: var(--lf-task-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.lf-task-footer-actions { display: flex; align-items: center; gap: 7px; flex: none; }
+.lf-task-submit { min-height: 36px; padding: 0 15px; border-radius: 9px; font-size: 12px; }
+.lf-task-submit:disabled,
+.lf-task-composer-header > button:disabled,
+.lf-task-cancel-button:disabled { cursor: not-allowed; opacity: .55; }
+@media (max-width: 660px) {
+  .lf-task-composer-dialog { width: calc(100vw - 18px); height: calc(100vh - 12px); max-height: calc(100vh - 12px); border-radius: 15px; }
+  .lf-task-composer-dialog > header,
+  .lf-task-composer-dialog > footer { padding: 13px 14px; }
+  .lf-task-composer-body { padding: 10px 10px 18px; }
+  .lf-task-basic-grid,
+  .lf-task-once-grid { grid-template-columns: 1fr; }
+  .lf-task-agent-field { grid-column: auto; }
+  .lf-task-picker-toolbar { align-items: stretch; flex-direction: column; }
+  .lf-task-clear { align-self: flex-end; }
+  .lf-task-manual-row { grid-template-columns: minmax(0, 1fr) 80px; }
+  .lf-task-manual-row button { grid-column: 1 / -1; min-height: 34px; }
+  .lf-task-limit-row { align-items: stretch; flex-direction: column; }
+  .lf-task-limit-row > span { max-width: none; text-align: left; }
+  .lf-task-composer-footer { align-items: stretch; flex-direction: column; }
+  .lf-task-plan-summary { margin-right: 0; }
+  .lf-task-footer-actions { justify-content: flex-end; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lf-task-composer-dialog *, .lf-task-composer-dialog *::before, .lf-task-composer-dialog *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
+}
+
+.lf-task-field input,.lf-task-time-field input,.lf-task-manual-row input,.lf-task-section textarea{font-size:14px;}
+.lf-task-contact-row strong{font-size:14px;}
+.lf-task-section-heading h4{font-size:15px;}

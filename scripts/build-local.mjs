@@ -12,6 +12,7 @@ import { installBackgroundFeature } from './install-desktop-background.mjs';
 import release from '../release.mjs';
 import { installV09UI } from './install-v09-ui.mjs';
 import { installReceptionRepair } from './install-reception-repair.mjs';
+import { installTaskComposer } from './install-task-composer.mjs';
 
 let asar;
 try { asar = await import('@electron/asar'); }
@@ -232,6 +233,7 @@ await refineLumaFlowUI(root, unpacked);
 await installBackgroundFeature(root, unpacked);
 await installV09UI(root, unpacked);
 await installReceptionRepair(root, unpacked);
+await installTaskComposer(root, unpacked);
 const sourceExecutable = path.join(destination, '一见AI.exe'), localExecutable = path.join(destination, 'LumaFlow.exe');
 const existingExecutable = await fs.readFile(localExecutable).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
 const sourceExecutableBytes = await fs.readFile(sourceExecutable);

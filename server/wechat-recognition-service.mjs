@@ -40,13 +40,12 @@ export function createRecognitionService({ store, capture, recognize=extractRece
     }
     if(pathname==='/local/wechat/contacts/recognize'&&method==='POST') {
       const frame=frames.get(body.frame_id);if(!frame||Date.now()-frame.created>120000)throw fail('画面已过期，请刷新最近聊天。');
-      const provider=store.state.config.providers.find(x=>x.id===store.state.config.selectedProviderId);
       let modelRows=[],warning='',timer;
       const controller=new AbortController(),combined=signal?AbortSignal.any([signal,controller.signal]):controller.signal;
       try{
         combined.throwIfAborted();
         const timeout=new Promise((_resolve,reject)=>{timer=setTimeout(()=>{controller.abort();reject(fail('类型识别超时，可手动确认会话类型。'));},recognitionTimeoutMs);});
-        modelRows=await Promise.race([recognize({image:frame.contacts_image,config:{...store.state.config,provider},signal:combined}),timeout]);
+        modelRows=await Promise.race([recognize({image:frame.contacts_image,config:store.state.config,signal:combined}),timeout]);
       }catch(e){if(!frame.rows?.length)throw e;warning='智能类型识别暂不可用，可手动确认会话类型。';}
       finally{clearTimeout(timer);}
       const rows=contactsOCR.mergeRecognizedRows(frame.rows||[],modelRows,store.state.receptionChatTypes||[]);return {rows,warning,frame_id:body.frame_id};

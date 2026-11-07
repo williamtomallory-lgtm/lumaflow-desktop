@@ -22,7 +22,7 @@ export function installWorkspace({ root, server, token, openWorkspace, release, 
   });
   async function request(route, method = 'GET', body, signal) {
     const url = new URL(route, server);
-    if (url.origin !== server || !/^\/local\/(?:knowledge|teaching|inbox|chats|reply-policy|wechat|reception)(?:\/|$)/.test(url.pathname) || /\.\.|\\/.test(route)) throw new Error('本机接口地址无效');
+    if (url.origin !== server || !/^\/local\/(?:knowledge|teaching|inbox|chats|reply-policy|wechat|reception|tasks)(?:\/|$)/.test(url.pathname) || /\.\.|\\/.test(route)) throw new Error('本机接口地址无效');
     return fetch(url, { method, redirect: 'error', headers: { authorization: 'Bearer ' + token, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: signal?AbortSignal.any([signal,AbortSignal.timeout(route==='/local/wechat/contacts/recognize'?8000:40000)]):AbortSignal.timeout(210000) });
   }

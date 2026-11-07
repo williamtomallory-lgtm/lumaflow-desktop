@@ -1,4 +1,5 @@
 import json
+import os
 import tempfile
 import unittest
 import zipfile
@@ -22,6 +23,39 @@ def make_package(folder: Path, version: str = "1.0.0", path: str = "server/examp
 
 
 class ReleaseUpdateTests(unittest.TestCase):
+    def test_delta_requires_the_exact_installed_base_and_original_file(self):
+        with tempfile.TemporaryDirectory() as raw:
+            folder=Path(raw);root=folder/'install';(root/'data').mkdir(parents=True);(root/'server').mkdir()
+            (root/'data/local-token.txt').write_text('synthetic-token',encoding='utf8');(root/'data/local-state.json').write_text('{}',encoding='utf8')
+            original=root/'server/example.js';original.write_text('old',encoding='utf8')
+            package,report=make_package(folder,version='1.1.0')
+            with zipfile.ZipFile(package) as archive:
+                manifest=json.loads(archive.read('update-manifest.json'));content=archive.read('server/example.js')
+            manifest['baseVersion']='1.0.0';manifest['files']['server/example.js']['previousSha256']=install_updates.sha256(original)
+            with zipfile.ZipFile(package,'w') as archive:
+                archive.writestr('server/example.js',content);archive.writestr('update-manifest.json',json.dumps(manifest))
+            row={'name':package.name,'version':'1.1.0','bytes':package.stat().st_size,'sha256':install_updates.sha256(package)}
+            report.write_text(json.dumps({'version':'1.1.0','artifacts':[row]}),encoding='utf8')
+            with patch.object(install_updates,'installed_version',return_value='0.9.0'):
+                with self.assertRaisesRegex(install_updates.UpdateError,'requires installed version'):
+                    install_updates.run(root,package,report,'1.1.0',None)
+            original.write_text('modified',encoding='utf8')
+            with patch.object(install_updates,'installed_version',return_value='1.0.0'):
+                with self.assertRaisesRegex(install_updates.UpdateError,'differs'):
+                    install_updates.run(root,package,report,'1.1.0',None)
+            original.write_text('old',encoding='utf8')
+            with patch.object(install_updates,'installed_version',return_value='1.0.0'), patch.object(install_updates,'wait_idle'),patch.object(install_updates,'close_app'),patch.object(install_updates,'stop_backend'),patch.object(install_updates,'start_backend',return_value=1),patch.object(install_updates,'launch_app',return_value=None):
+                result=install_updates.run(root,package,report,'1.1.0',None)
+            self.assertEqual(result['status'],'PASS');self.assertEqual(original.read_bytes(),content)
+
+    def test_desktop_processes_do_not_inherit_github_job_credentials(self):
+        with patch.dict(os.environ, {'GITHUB_TOKEN':'synthetic-secret', 'ACTIONS_RUNTIME_TOKEN':'synthetic-action', 'RUNNER_TEMP':'synthetic-temp', 'LUMAFLOW_SETTING':'preserved'}):
+            value = install_updates.application_environment()
+        self.assertNotIn('GITHUB_TOKEN', value)
+        self.assertNotIn('ACTIONS_RUNTIME_TOKEN', value)
+        self.assertNotIn('RUNNER_TEMP', value)
+        self.assertEqual(value['LUMAFLOW_SETTING'], 'preserved')
+
     def test_rejects_traversal_and_corrupt_archive(self):
         with tempfile.TemporaryDirectory() as raw:
             folder = Path(raw)

@@ -6,11 +6,13 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
+import time
 from pathlib import Path
 import re
 from urllib.parse import quote, urlsplit
 from urllib.error import HTTPError
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, Request, build_opener, ProxyHandler
 from hashlib import sha256
 
 REPOSITORY = "williamtomallory-lgtm/lumaflow-desktop"
@@ -29,7 +31,7 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-API_OPENER = build_opener(NoRedirect())
+API_OPENER = build_opener(ProxyHandler({}), NoRedirect())
 CDN_HOSTS = {"release-assets.githubusercontent.com", "objects.githubusercontent.com"}
 
 
@@ -47,13 +49,21 @@ def download(asset: dict, target: Path, token: str, maximum: int | None = None) 
         response = API_OPENER.open(Request(location, headers={"Accept": "application/octet-stream"}), timeout=120)
     digest = sha256()
     total = 0
+    started = time.monotonic()
+    last_progress = started
+    print("Downloading "+str(asset.get("name")),flush=True)
     with response, target.open("wb") as output:
-        while block := response.read(4 * 1024 * 1024):
+        while block := response.read(256 * 1024):
             total += len(block)
             if maximum is not None and total > maximum:
                 raise RuntimeError(f"GitHub asset exceeds expected size limit: {asset.get('name')}")
             output.write(block)
             digest.update(block)
+            if time.monotonic()-last_progress>=10:
+                print('Downloaded '+str(total)+' bytes of '+str(asset.get('size','unknown'))+' for '+str(asset.get('name')),flush=True)
+                last_progress=time.monotonic()
+            if time.monotonic()-started>1200:
+                raise RuntimeError('Release download exceeded 20 minutes; retry when the network is available')
     actual = digest.hexdigest()
     declared = str(asset.get("digest", ""))
     if declared.startswith("sha256:") and actual != declared[7:]:

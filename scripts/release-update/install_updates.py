@@ -38,6 +38,12 @@ class UpdateError(RuntimeError):
     pass
 
 
+def application_environment() -> dict:
+    # A desktop service outlives the Actions job; it must never inherit job credentials.
+    return {key: value for key, value in os.environ.items()
+            if not key.upper().startswith(('GITHUB_', 'ACTIONS_', 'RUNNER_', 'ACTIONS_RUNNER_INPUT_'))}
+
+
 def sha256(path: Path) -> str:
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
@@ -114,6 +120,9 @@ def verify_package(package: Path, row: dict, expected_version: str) -> dict:
                     raise UpdateError(f"更新包清单路径无效: {raw_name}")
                 if not isinstance(item, dict) or int(item.get("bytes", -1)) < 0 or len(str(item.get("sha256", ""))) != 64:
                     raise UpdateError(f"更新包清单字段无效: {name}")
+                previous = item.get('previousSha256')
+                if previous is not None and (not isinstance(previous,str) or len(previous)!=64 or any(c not in '0123456789abcdef' for c in previous)):
+                    raise UpdateError('Invalid update base checksum')
                 info = bundle.getinfo(name)
                 if info.is_dir() or info.file_size != int(item["bytes"]):
                     raise UpdateError(f"更新包文件大小不匹配: {name}")
@@ -123,11 +132,11 @@ def verify_package(package: Path, row: dict, expected_version: str) -> dict:
                         digest.update(block)
                 if digest.hexdigest() != str(item["sha256"]):
                     raise UpdateError(f"更新包文件 SHA-256 不匹配: {name}")
-                checked[name] = {"sha256": str(item["sha256"]), "bytes": int(item["bytes"])}
+                checked[name] = {"sha256": str(item["sha256"]), "bytes": int(item["bytes"]), **({"previousSha256": item.get("previousSha256")} if "previousSha256" in item else {})}
             extra = set(names) - set(files) - {"update-manifest.json"}
             if extra:
                 raise UpdateError(f"更新包有未列入清单的文件: {sorted(extra)[0]}")
-            return {"version": expected_version, "artifact": package.name, "files": checked}
+            return {"version": expected_version, "artifact": package.name, "files": checked, "baseVersion": manifest.get("baseVersion")}
     except zipfile.BadZipFile as error:
         raise UpdateError(f"程序更新包不是有效 ZIP: {error}") from error
 
@@ -285,7 +294,7 @@ def start_backend(root: Path, expected_version: str, token_file: Path) -> int:
     output = (logs / "auto-update-server-output.log").open("ab")
     error = (logs / "auto-update-server-error.log").open("ab")
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) | getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
-    process = subprocess.Popen([str(node), str(server)], cwd=root, stdout=output, stderr=error, creationflags=flags)
+    process = subprocess.Popen([str(node), str(server)], cwd=root, stdout=output, stderr=error, creationflags=flags, env=application_environment())
     token = token_file.read_text(encoding="utf-8").strip()
     request = Request("http://127.0.0.1:18745/local/health", headers={"Authorization": f"Bearer {token}"})
     deadline = time.monotonic() + 45
@@ -310,7 +319,7 @@ def launch_app(root: Path) -> int | None:
     executable = root / "app" / "LumaFlow.exe"
     if not executable.is_file():
         return None
-    process = subprocess.Popen([str(executable)], cwd=executable.parent, creationflags=0)
+    process = subprocess.Popen([str(executable)], cwd=executable.parent, creationflags=0, env=application_environment())
     return process.pid
 
 
@@ -350,6 +359,15 @@ def run(root: Path, package: Path, report: Path, expected_version: str, config_p
         raise UpdateError(f"远程电脑版本 {previous_version} 高于目标版本 {expected_version}，拒绝降级")
     if previous_number and target_number and previous_number == target_number and not allow_same_version:
         return {"status": "PASS", "alreadyUpToDate": True, "version": expected_version, "root": str(root), "hostingStarted": False}
+    if manifest.get('baseVersion'):
+        if previous_version != manifest['baseVersion']:
+            raise UpdateError('This update requires installed version '+str(manifest['baseVersion']))
+        for name, row in manifest['files'].items():
+            target = safe_target(root, name)
+            expected = row.get('previousSha256')
+            current = sha256(target) if target.is_file() else None
+            if current not in {expected, row['sha256']}:
+                raise UpdateError('Installed file differs from the reviewed update base: '+name)
     wait_idle(config)
     marker = root / "data" / "build-in-progress.json"
     marker.write_text(json.dumps({"startedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ"), "reason": "release-update"}), encoding="utf-8")

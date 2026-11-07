@@ -1,0 +1,57 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { createLocalServer } from '../server/app-server.mjs';
+
+const root = path.resolve(import.meta.dirname, '..'), require = createRequire(import.meta.url);
+const { _electron } = require(require.resolve('playwright-core', { paths: [root, path.resolve(root, '../rea-runtime')] }));
+const directory = await fs.mkdtemp(path.join(root, 'verification/task-composer-'));
+const service = createLocalServer({ dataDirectory: path.join(directory, 'data'), port: 0 });
+const report = { status: 'FAIL', syntheticOnly: true, messagesSent: 0, checks: [] }, errors = [];
+let app, page;
+try {
+  const stamp = Math.floor(Date.now() / 1000);
+  service.store.state.requests = [['a', '合成客户甲', 'private'], ['b', '合成项目群', 'group']].map(([id, title, kind]) => ({ id, platform: 'wechat', decision: 'no_reply', occurred_at: stamp, conversation_title: title, incoming_summary: '合成联系人测试', account_label: '合成账号', message_context: { conversation_type: kind, sender_names: [title] } }));
+  service.store.save(); await service.listen();
+  const env = { ...process.env, YIJIAN_LOCAL_TOKEN: service.store.token, LUMAFLOW_TEST_SERVER: 'http://127.0.0.1:' + service.server.address().port, LUMAFLOW_TEST_PROFILE: path.join(directory, 'profile') }; delete env.ELECTRON_RUN_AS_NODE;
+  app = await _electron.launch({ executablePath: path.join(root, 'app/LumaFlow.exe'), env, timeout: 30000 });
+  page = await app.firstWindow(); page.setDefaultTimeout(12000); page.on('pageerror', error => errors.push(error.message));
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1200, 900));
+  await page.locator('.settings-nav').getByRole('button', { name: '任务', exact: true }).click();
+  await page.getByRole('button', { name: '新建任务', exact: true }).click();
+  const dialog = page.locator('.lf-task-composer-dialog'); await dialog.waitFor();
+  await dialog.getByLabel('任务名称', { exact: true }).fill('合成每周回访');
+  const choose = dialog.getByRole('button', { name: '选择本地会话' }).first(); await choose.click();
+  await dialog.getByLabel('选择 合成客户甲', { exact: true }).check();
+  await dialog.getByLabel('搜索本地会话', { exact: true }).fill('项目');
+  await dialog.getByLabel('选择 合成项目群', { exact: true }).check();
+  assert.equal(await dialog.getByRole('button', { name: '移除 合成客户甲', exact: true }).count(), 1);
+  await dialog.getByLabel('搜索本地会话', { exact: true }).fill('');
+  await dialog.getByRole('button', { name: '每周重复', exact: true }).click();
+  await dialog.getByLabel('计划时区', { exact: true }).selectOption('Asia/Shanghai');
+  await dialog.getByLabel('每周发送时间', { exact: true }).fill('14:45');
+  await dialog.getByRole('button', { name: '每天', exact: true }).click();
+  assert.equal(await dialog.getByLabel('每周发送时间', { exact: true }).inputValue(), '14:45');
+  for (const day of ['周一', '周二', '周三', '周四', '周五', '周六', '周日']) assert.equal(await dialog.getByRole('button', { name: day, exact: true }).getAttribute('aria-pressed'), 'true');
+  await dialog.getByRole('button', { name: '工作日', exact: true }).click();
+  await dialog.getByRole('button', { name: '周二', exact: true }).click();
+  await dialog.getByRole('button', { name: '周四', exact: true }).click();
+  await dialog.getByLabel('任务发送内容', { exact: true }).fill('合成计划，仅保存在隔离测试目录，不发送。');
+  await dialog.getByRole('button', { name: '创建并计划', exact: true }).waitFor();
+  await page.waitForFunction(() => { const button = [...document.querySelectorAll('.lf-task-composer-dialog button')].find(button => button.textContent === '创建并计划'); return button && !button.disabled; });
+  await page.screenshot({ path: path.join(root, 'verification/task-composer-desktop.png') });
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(800, 760));
+  assert.equal(await dialog.evaluate(element => element.getBoundingClientRect().right > innerWidth), false);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  assert(await dialog.locator('.lf-task-composer-footer').isVisible());
+  await page.screenshot({ path: path.join(root, 'verification/task-composer-compact.png') });
+  await dialog.getByRole('button', { name: '创建并计划', exact: true }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  const task = service.store.state.tasks.find(task => task.name === '合成每周回访'); assert(task);
+  assert.deepEqual(task.targets.sort(), ['合成客户甲', '合成项目群'].sort()); assert.deepEqual(task.schedule.weekdays, [1, 3, 5]); assert.equal(task.schedule.time, '14:45'); assert.equal(task.schedule.kind, 'weekly'); assert.equal(task.schedule.timeZone, 'Asia/Shanghai'); assert(task.scheduled_at > stamp);
+  assert.equal((await page.evaluate(() => window.lumaflow.getState())).isRunning, false); assert.deepEqual(errors, []);
+  report.checks.push('Search and multi-select retain choices across filters', 'Daily and workday presets support independent weekday toggles', 'Selecting days preserves the chosen time', 'Server computes the next run and persists the full repeat rule', 'Compact layout keeps footer reachable without horizontal overflow', 'No hosting or real message execution');
+  report.status = 'PASS';
+} catch (error) { report.error = error.stack; report.consoleErrors = errors; process.exitCode = 1; await page?.screenshot({ path: path.join(root, 'verification/task-composer-failure.png') }).catch(() => {}); }
+finally { await app?.close(); service.server.closeAllConnections(); await new Promise(resolve => service.server.close(resolve)); await fs.writeFile(path.join(root, 'verification/task-composer-report.json'), JSON.stringify(report, null, 2)); console.log(JSON.stringify(report)); }

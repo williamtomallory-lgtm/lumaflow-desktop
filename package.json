@@ -1,6 +1,6 @@
 {
   "name": "lumaflow-desktop",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "type": "module",
   "description": "LumaFlow single-window desktop workspace and local cloud-model service",

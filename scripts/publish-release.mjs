@@ -40,10 +40,10 @@ async function api(route, method = 'GET', body) {
 }
 const matching = (await api('/releases?per_page=100')).filter(row => row.tag_name === release.tag);
 if (matching.length > 1) throw Error('Resolve duplicate release drafts before publishing');
-const body = await fs.readFile(path.join(root, 'docs', 'v1-release.md'), 'utf8');
+const body = await fs.readFile(path.join(root, 'docs', release.version === '1.0.0' ? 'v1-release.md' : 'release-' + release.version + '.md'), 'utf8');
 let draft = matching[0] || await api('/releases', 'POST', { tag_name: release.tag, name: 'LumaFlow ' + release.label, body, draft: true, prerelease: false });
 if (!draft.draft) throw Error('This version is already published; create a new version');
-await api('/releases/' + draft.id, 'PATCH', { body, name: 'LumaFlow ' + release.label });
+await api('/releases/' + draft.id, 'PATCH', { body, name: 'LumaFlow ' + release.label, tag_name: release.tag, target_commitish: git('rev-parse', 'HEAD') });
 let assets = await api('/releases/' + draft.id + '/assets?per_page=100');
 for (const row of uploads) {
   const existing = assets.find(asset => asset.name === row.name);
@@ -58,5 +58,6 @@ for (const row of uploads) {
 }
 assets = await api('/releases/' + draft.id + '/assets?per_page=100');
 if (!uploads.every(row => assets.some(asset => asset.name === row.name && asset.state === 'uploaded' && asset.size === row.bytes))) throw Error('Release assets are incomplete');
-if (process.argv.includes('--publish')) draft = await api('/releases/' + draft.id, 'PATCH', { draft: false, make_latest: 'true' });
+if (process.argv.includes('--publish')) draft = await api('/releases/' + draft.id, 'PATCH', { draft: false, make_latest: 'true', tag_name: release.tag, target_commitish: git('rev-parse', 'HEAD') });
+if (draft.tag_name !== release.tag) throw Error('Published release tag mismatch');
 console.log(JSON.stringify({ status: 'PASS', draft: draft.draft, url: draft.html_url }));

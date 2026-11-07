@@ -31,3 +31,5 @@ V1.0 提供一个只针对私有仓库稳定 Release 的 GitHub Actions 更新�
 也可以在 Actions 页面手动运行 `LumaFlow remote update`，输入已发布的 `v1.0.0` 等 tag。勾选“只下载并验证程序包”只做下载、版本、压缩包路径和逐文件哈希检查，不会关闭窗口或修改远程电脑；确认无误后再运行不勾选的任务。
 
 自动更新不上传日志、聊天内容或本机配置。失败时检查 Actions 日志和远程安装目录 `.local-data/auto-update/backups`，不要删除备份目录，直到下一次更新验收完成。
+
+程序增量包可用 `python scripts/package-v1.py --only program --base-version 1.0.0` 生成。它只含相对指定版本有变化的文件，附基础版本与旧文件校验值；更新器不在其他基础版本上尝试安装。省略 `--base-version` 生成完整程序包。发布前完成测试、提交源码并推送对应标签，再运行 `node scripts/publish-release.mjs --publish` 校验、上传并发布。

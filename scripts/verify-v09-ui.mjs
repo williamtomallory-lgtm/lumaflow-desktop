@@ -80,6 +80,22 @@ try {
   await audit('header', page.locator('.lf-workspace-header'), false);
   pass('All nine destinations and both API views render with '+release.label+' metadata');
 
+  await go('任务');
+  await page.getByRole('button', { name: '新建任务', exact: true }).click();
+  const taskDialog = page.locator('.lf-task-composer-dialog'); await taskDialog.waitFor();
+  await audit('task-create', taskDialog);
+  await taskDialog.getByRole('button', { name: '每周重复', exact: true }).click();
+  await taskDialog.getByRole('button', { name: '选择本地会话', exact: true }).click();
+  await audit('task-repeat-select', taskDialog);
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(800, 760));
+  await audit('task-compact', taskDialog);
+  await taskDialog.getByRole('button', { name: '取消', exact: true }).first().click();
+  const taskDiscard = page.getByRole('dialog', { name: '放弃未保存的任务', exact: true });
+  await taskDiscard.getByRole('button', { name: '放弃任务', exact: true }).click();
+  await taskDialog.waitFor({ state: 'hidden' });
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1280, 900));
+  pass('Task creation, weekday repeat, contact selection and compact footer pass the UI audit');
+
   const tools = page.locator('.lf-workspace-tools');
   await tools.locator('summary').click(); await audit('tools', tools);
   assert.equal(await tools.getByRole('button').count(), 4);

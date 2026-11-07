@@ -21,6 +21,7 @@ import { createRecognitionService } from './wechat-recognition-service.mjs';
 import { createReceptionService } from './reception-service.mjs';
 import { createLayaService } from './laya-service.mjs';
 import { layaNavigation } from './laya-navigation.mjs';
+import { finishTaskBatch, normalizeSchedule, scheduleTaskForCreate, taskIsDue } from './task-schedule.mjs';
 
 const HOST = '127.0.0.1';
 const PORT = 18745;
@@ -34,6 +35,29 @@ const supportedPlatform = value => {
   if (!platforms.includes(value)) throw fail('不支持的平台');
   return value;
 };
+
+function ensureTaskSchedule(task) {
+  if (task.schedule && typeof task.schedule === 'object') {
+    task.schedule = normalizeSchedule(task.schedule, { fallbackTimeZone: task.time_zone_identifier || 'America/Toronto' });
+  } else {
+    task.schedule = normalizeSchedule({ kind: 'once', timeZone: task.time_zone_identifier || 'America/Toronto' });
+  }
+  task.time_zone_identifier = task.schedule.timeZone;
+  task.next_run_at = Number(task.scheduled_at) || null;
+  if (!Array.isArray(task.execution_history)) task.execution_history = [];
+  if (typeof task.last_execution_status !== 'string') task.last_execution_status = '';
+  if (!Number.isFinite(Number(task.failure_count))) task.failure_count = 0;
+  return task;
+}
+
+function nextTaskDueAt(tasks, current) {
+  const values = tasks.filter(task => ['scheduled', 'waitingForPlatform'].includes(task.status)).map(task => Number(task.scheduled_at)).filter(Number.isFinite);
+  return Math.min(...values, current + 30);
+}
+function planTask(body) {
+  try { return scheduleTaskForCreate(body, now()); }
+  catch (error) { if (error?.statusCode) throw error; throw fail(error?.message || '任务计划无效', 400, 'INVALID_TASK_SCHEDULE'); }
+}
 function validateProvider(raw, previous) {
   const baseUrl = String(raw.baseUrl || raw.endpoint || '').trim().replace(/\/+$/, '');
   let endpoint;
@@ -148,6 +172,10 @@ export function createLocalServer({ dataDirectory = path.join(rootDirectory, 'da
     const supplied = Buffer.from(authorization.startsWith('Bearer ') ? authorization.slice(7) : ''); const expected = Buffer.from(store.token);
     if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) throw fail('需要本地访问令牌', 401, 'LOCAL_AUTH_REQUIRED');
     const body = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) ? await readBody(req) : {};
+    if (p === '/local/tasks/preview' && method === 'POST') {
+      const planned = planTask(body);
+      return ok({ schedule: planned.schedule, scheduled_at: planned.scheduledAt, next_run_at: planned.scheduledAt }, '已计算下一次发送时间');
+    }
     if (p === '/local/laya/status' && method === 'GET') return ok(laya.status());
     if (p === '/local/laya/start' && method === 'POST') return ok(await laya.start());
     if (p === '/local/laya/decide' && method === 'POST') {
@@ -370,36 +398,49 @@ export function createLocalServer({ dataDirectory = path.join(rootDirectory, 'da
       const resource = state.resources.find(r => r.download_ticket === query.get('ticket')); if (!resource) throw fail('文件凭据无效', 404);
       const bytes = await readFile(secureFile(store, resource.storage_name)); res.setHeader('content-type', resource.mime_type || 'application/octet-stream'); res.setHeader('content-length', bytes.length); res.setHeader('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(resource.file_name)}`); return res.end(bytes);
     }
-    if (endpoint === 'tasks' && method === 'GET') return ok({ tasks: state.tasks });
+    if (endpoint === 'tasks/preview' && method === 'POST') {
+      const planned = planTask(body);
+      return ok({ schedule: planned.schedule, scheduled_at: planned.scheduledAt, next_run_at: planned.scheduledAt }, '已计算下一次发送时间');
+    }
+    if (endpoint === 'tasks' && method === 'GET') return ok({ tasks: state.tasks.map(ensureTaskSchedule) });
     if (endpoint === 'tasks/create' && method === 'POST') {
       const platform = supportedPlatform(body.platform); const agentId = Number(body.agent_id); if (!state.agents.some(a => a.id === agentId && a.supported_platforms.includes(platform))) throw fail('任务Agent不存在');
-      const targets = list(body.targets); if (!targets.length) throw fail('至少填写一个目标会话');
+      const rawTargets = list(body.targets); if (rawTargets.length > 200) throw fail('最多填写200个目标会话');
+      if (rawTargets.some(target => target.length > 120)) throw fail('每个目标会话名称最多120个字符');
+      const targets = [...new Set(rawTargets)]; if (!targets.length) throw fail('至少填写一个目标会话');
       const contents = (Array.isArray(body.contents) ? body.contents : []).map(content => {
         if (content.kind === 'text') { if (!String(content.text || '').trim()) throw fail('任务文字不能为空'); return { id: String(content.id || randomUUID()), kind: 'text', text: String(content.text) }; }
         const resource = state.resources.find(r => r.id === String(content.resource_id || content.id)); if (!resource) throw fail('任务附件不存在，请重新选择本机已上传资料');
         return { ...resource, id: String(content.id || randomUUID()), resource_id: resource.id };
       });
       if (!contents.length) throw fail('至少添加一条任务内容');
-      const task = { id: randomUUID(), name: String(body.name || '本地任务'), platform, agent_id: agentId, scheduled_at: Number(body.scheduled_at) || now(), time_zone_identifier: String(body.time_zone_identifier || 'America/Toronto'), targets, contents, content_summary: String(body.content_summary || ''), daily_limit: Math.max(1, Math.min(500, Number(body.daily_limit) || 20)), next_target_index: 0, next_content_index: 0, completed_target_count: 0, success_count: 0, status: 'scheduled', last_execution_message: '', created_at: now(), updated_at: now() };
+      const planned = planTask(body);
+      const task = { id: randomUUID(), name: String(body.name || '本地任务').slice(0, 160), platform, agent_id: agentId, scheduled_at: planned.scheduledAt, next_run_at: planned.scheduledAt, schedule: planned.schedule, time_zone_identifier: planned.schedule.timeZone, targets, contents, content_summary: String(body.content_summary || ''), daily_limit: Math.max(1, Math.min(500, Number(body.daily_limit) || 20)), next_target_index: 0, next_content_index: 0, completed_target_count: 0, success_count: 0, failure_count: 0, execution_history: [], last_execution_status: '', status: 'scheduled', last_execution_message: '', created_at: now(), updated_at: now() };
       state.tasks.push(task); store.save(); return ok({ task }, '任务已保存在本机，按所设时间由桌面端执行');
     }
     if (endpoint === 'tasks/claim' && method === 'POST') {
-      const active = state.tasks.some(t => t.status === 'running'); const task = active ? null : state.tasks.find(t => ['scheduled', 'waitingForPlatform'].includes(t.status) && t.scheduled_at <= now());
-      if (task) { task.status = 'running'; task.execution_id = randomUUID(); task.updated_at = now(); store.save(); }
-      return ok({ task, next_poll_after_ms: 30000, server_time: now(), next_due_at: Math.min(...state.tasks.filter(t => t.status === 'scheduled').map(t => t.scheduled_at), now() + 30) });
+      const current = now(); state.tasks.forEach(ensureTaskSchedule);
+      const active = state.tasks.some(t => t.status === 'running'); const task = active ? null : state.tasks.find(t => taskIsDue(t, current));
+      if (task) { task.status = 'running'; task.execution_id = randomUUID(); task.claimed_at = current; task.updated_at = current; task.next_run_at = task.scheduled_at; store.save(); }
+      return ok({ task, next_poll_after_ms: 30000, server_time: current, next_due_at: nextTaskDueAt(state.tasks, current) });
     }
     if (endpoint.startsWith('tasks/') && method === 'POST') {
       const task = state.tasks.find(t => t.id === String(body.task_id)); if (!task) throw fail('任务不存在', 404);
+      ensureTaskSchedule(task);
       const action = endpoint.slice(6);
       if (action === 'delete') state.tasks = state.tasks.filter(t => t.id !== task.id);
       else if (action === 'pause') task.status = 'paused';
       else if (['resume', 'retry'].includes(action)) task.status = 'scheduled';
       else if (['progress', 'complete'].includes(action)) {
         if (body.execution_id && task.execution_id !== body.execution_id) throw fail('任务执行批次已失效', 409);
-        for (const key of ['next_target_index', 'next_content_index', 'completed_target_count', 'last_execution_message', 'last_error', 'last_executed_at', 'daily_sent_count']) if (body[key] !== undefined) task[key] = body[key];
+        for (const key of ['next_target_index', 'next_content_index', 'completed_target_count', 'last_execution_message', 'last_error', 'last_executed_at', 'daily_sent_count', 'next_run_at']) if (body[key] !== undefined) task[key] = body[key];
         if (typeof body.message === 'string') task.last_execution_message = body.message;
         if (Number(body.success_delta) > 0) task.success_count += Number(body.success_delta);
-        if (action === 'complete') task.status = body.status === 'failed' || body.success === false ? 'failed' : 'completed';
+        if (Number(body.failure_delta) > 0) task.failure_count += Number(body.failure_delta);
+        if (action === 'complete') {
+          const terminalStatus = body.status === 'failed' || body.success === false ? 'failed' : 'completed';
+          Object.assign(task, finishTaskBatch(task, { status: terminalStatus, executionId: body.execution_id || task.execution_id, message: body.message || task.last_execution_message, completedAt: now() }));
+        }
         else if (['running', 'waitingForPlatform', 'paused', 'failed'].includes(body.status)) task.status = body.status;
       } else throw fail('不支持的任务操作', 404);
       task.updated_at = now(); store.save(); return ok({ task });

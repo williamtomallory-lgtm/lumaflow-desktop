@@ -27,7 +27,13 @@ reports = []
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--only',choices=['program','model','runtime'])
 parser.add_argument('--split-existing-runtime',action='store_true')
+parser.add_argument('--base-version',help='Create a program delta for this exact installed version')
 args=parser.parse_args()
+base_manifest={}
+if args.base_version:
+    assert re.fullmatch(r'\d+\.\d+\.\d+',args.base_version) and args.base_version!=version
+    base_label=args.base_version[:-2] if args.base_version.endswith('.0') else args.base_version
+    base_manifest=json.loads((root/f'releases/v{args.base_version}/LumaFlow-V{base_label}-program-update.zip.manifest.json').read_text(encoding='utf8'))['files']
 previous_report=destination/'package-report.json'
 previous=json.loads(previous_report.read_text(encoding='utf8')) if previous_report.exists() else {'artifacts':[]}
 reports=previous['artifacts']
@@ -44,6 +50,7 @@ for archive_name, sources in parts.items():
         files.update(root / name for name in top)
     files = sorted(p for p in files if '__pycache__' not in p.parts and p.suffix.lower() not in {'.pyc', '.log', '.tmp'} and '.local-data' not in p.parts)
     manifest = {}
+    full_manifest = {}
     print(json.dumps({'phase': 'packaging', 'artifact': archive_name, 'files': len(files)}), flush=True)
     with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED, compresslevel=1, allowZip64=True) as bundle:
         for path in files:
@@ -56,17 +63,20 @@ for archive_name, sources in parts.items():
             else:
                 with path.open('rb') as stream:
                     checksum = hashlib.file_digest(stream, 'sha256').hexdigest()
-            manifest[relative] = {'sha256': checksum, 'bytes': path.stat().st_size}
+            full_manifest[relative] = {'sha256': checksum, 'bytes': path.stat().st_size}
+            if kind=='program' and args.base_version and base_manifest.get(relative,{}).get('sha256')==checksum:
+                continue
+            manifest[relative] = {**full_manifest[relative], **({'previousSha256':base_manifest.get(relative,{}).get('sha256')} if kind=='program' and args.base_version else {})}
             bundle.write(path, relative)
-        bundle.writestr('update-manifest.json', json.dumps({'version': version, 'artifact': archive_name, 'files': manifest}, ensure_ascii=False, indent=2))
+        bundle.writestr('update-manifest.json', json.dumps({'version': version, 'artifact': archive_name, 'files': manifest, **({'baseVersion':args.base_version} if kind=='program' and args.base_version else {})}, ensure_ascii=False, indent=2))
     with zipfile.ZipFile(archive) as bundle:
         assert bundle.testzip() is None
     with archive.open('rb') as stream:
         checksum = hashlib.file_digest(stream, 'sha256').hexdigest()
-    report = {'name': archive_name, 'version': version, 'files': len(manifest), 'uncompressedBytes': sum(row['bytes'] for row in manifest.values()), 'bytes': archive.stat().st_size, 'sha256': checksum, 'credentialScan': 'PASS'}
+    report = {'name': archive_name, 'version': version, 'files': len(manifest), 'uncompressedBytes': sum(row['bytes'] for row in manifest.values()), 'bytes': archive.stat().st_size, 'sha256': checksum, 'credentialScan': 'PASS', **({'baseVersion':args.base_version} if kind=='program' and args.base_version else {})}
     reports=[row for row in reports if row['name']!=archive_name and not (kind=='runtime' and row.get('partOf')==archive_name)]
     reports.append(report)
-    (destination / (archive_name + '.manifest.json')).write_text(json.dumps({'version': version, 'files': manifest}, ensure_ascii=False, indent=2), encoding='utf8')
+    (destination / (archive_name + '.manifest.json')).write_text(json.dumps({'version': version, 'files': full_manifest}, ensure_ascii=False, indent=2), encoding='utf8')
     print(json.dumps(report), flush=True)
 runtime_name=f'LumaFlow-V{label}-laya-runtime.zip'
 runtime_report=next((row for row in reports if row['name']==runtime_name),None)
