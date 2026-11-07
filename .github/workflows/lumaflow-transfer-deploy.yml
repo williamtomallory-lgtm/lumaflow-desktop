@@ -1,0 +1,33 @@
+name: LumaFlow transfer deployment
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag to install on PC-20240909DGOQ
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: lumaflow-remote-update
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: [self-hosted, Windows, X64, lumaflow-updater]
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install the published package through the temporary transfer
+        shell: powershell
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          LUMAFLOW_TRANSFER_BASE: ${{ secrets.LUMAFLOW_TRANSFER_BASE }}
+          LUMAFLOW_UPDATE_CONFIG: ${{ vars.LUMAFLOW_UPDATE_CONFIG }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          $config = Get-Content -LiteralPath $env:LUMAFLOW_UPDATE_CONFIG -Raw | ConvertFrom-Json
+          & $config.python_exe scripts/release-update/transfer_deploy.py
+          if ($LASTEXITCODE -ne 0) { throw 'Remote transfer deployment did not pass.' }
