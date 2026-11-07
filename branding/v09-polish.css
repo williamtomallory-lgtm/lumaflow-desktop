@@ -161,8 +161,8 @@ summary:focus-visible { outline: 2px solid var(--lf-focus); outline-offset: 3px;
 }
 @media (max-width: 1020px) {
   .lf-runtime-chip { font-size: 12px; padding: 6px 8px; }
-  .lf-header-actions > .lf-inbox-trigger { width: 36px; padding: 7px; }
-  .lf-inbox-trigger .lf-button-content > span { display: none; }
+  .lf-header-actions > :is(.lf-inbox-trigger, .lf-background-trigger) { width: 36px; padding: 7px; }
+  :is(.lf-inbox-trigger, .lf-background-trigger) .lf-button-content > span { display: none; }
   .lf-scope-card { padding: 18px; }
   .lf-reception-console .lf-console-summary { grid-template-columns: 1fr 1.1fr .85fr; }
   .lf-console-summary strong { font-size: 14px; }

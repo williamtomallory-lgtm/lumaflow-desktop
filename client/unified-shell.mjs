@@ -22,13 +22,15 @@ export function createUnifiedComponents(ui) {
     return h('details', { ref, className: 'lf-workspace-tools', onToggle: event => setOpen(event.currentTarget.open) },
       h('summary', { className: 'lf-tools-trigger', 'aria-expanded': open }, h(Icon, { name: 'settings', size: 18 }), h('span', null, '工作工具')),
       h('div', { className: 'lf-tools-popover', onClick: event => { if (event.target.closest('button')) { ref.current.open = false; ref.current.querySelector('summary').focus({ preventScroll: true }); } } },
-        h(RuntimeLogScreenTrigger), h(RecognitionTrigger), h(WechatWindowTrigger), h(BackgroundTrigger)));
+        h(RuntimeLogScreenTrigger), h(RecognitionTrigger), h(WechatWindowTrigger)));
   }
   function WorkspaceHeader({ section, runtime, onChat }) {
     const { state: background } = useBackground();
     const state = !runtime?.ready ? '正在读取状态' : runtime.error ? '需要处理' : runtime.running ? runtime.pending ? '有回复待确认' : '正在运行' : '未启动';
     return h('header', { className: 'lf-workspace-header' }, h('div', { className: 'lf-breadcrumb' }, h('span', null, '工作空间'), h('i', { 'aria-hidden': true }, '/'), h('strong', null, labels[section] || '工作台')),
-      h('div', { className: 'lf-header-actions' }, h(InteractionToolbar, { section }), section === 'chat' ? h(Button, { className: 'lf-inbox-trigger', 'aria-label': '对话记录', title: '主对话与其他本地对话', onClick: () => window.dispatchEvent(new CustomEvent('lf:sidechat-toggle')) }, h(Icon, { name: 'chat', size: 17 }), h('span', null, '对话记录')) : section === 'imports' ? h(Button, { className: 'lf-inbox-trigger', 'aria-label': '会话分类', title: '按客户与群聊查看消息', onClick: () => window.dispatchEvent(new CustomEvent('lf:inbox-toggle', { detail: { page: section } })) }, h(Icon, { name: 'archive', size: 17 }), h('span', null, '会话分类')) : null, h(WorkspaceTools), h('span', { className: 'lf-runtime-chip ' + (runtime?.running ? 'running' : '') + (runtime?.error ? ' error' : ''), title: '窗口检测与托管运行分别记录；已打开不代表已登录或已启动托管。' }, h('i'), (platforms[runtime?.platform] || '微信') + ' · ' + (background?.connection?.label || '检测中'), h('b', { className: 'lf-hosting-state' }, state)),
+      h('div', { className: 'lf-header-actions' }, h(InteractionToolbar, { section }), section === 'chat' ? h(Button, { className: 'lf-inbox-trigger', 'aria-label': '对话记录', title: '主对话与其他本地对话', onClick: () => window.dispatchEvent(new CustomEvent('lf:sidechat-toggle')) }, h(Icon, { name: 'chat', size: 17 }), h('span', null, '对话记录')) : section === 'imports' ? h(Button, { className: 'lf-inbox-trigger', 'aria-label': '会话分类', title: '按客户与群聊查看消息', onClick: () => window.dispatchEvent(new CustomEvent('lf:inbox-toggle', { detail: { page: section } })) }, h(Icon, { name: 'archive', size: 17 }), h('span', null, '会话分类')) : null,
+        h(WorkspaceTools), h(BackgroundTrigger),
+        h('span', { className: 'lf-runtime-chip ' + (runtime?.running ? 'running' : '') + (runtime?.error ? ' error' : ''), title: '窗口检测与托管运行分别记录；已打开不代表已登录或已启动托管。' }, h('i'), (platforms[runtime?.platform] || '微信') + ' · ' + (background?.connection?.label || '检测中'), h('b', { className: 'lf-hosting-state' }, state)),
         section !== 'chat' ? h(Button, { onClick: onChat }, runtime?.pending ? '查看待确认回复' : '返回消息') : null));
   }
   function PersistentPages({ section, runtimePage, children }) {

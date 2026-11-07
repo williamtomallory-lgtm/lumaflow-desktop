@@ -76,8 +76,8 @@ try {
   }, { moduleURL: pathToFileURL(path.join(root, 'app/resources/app/out/main/desktop-background.mjs')).href, icon: path.join(root, 'branding/logo.ico'), actual });
   await page.locator('.lf-runtime-chip').filter({ hasText: '已连接' }).waitFor();
   const composer = page.locator('.lf-runtime-page .composer textarea'); await composer.waitFor(); await composer.fill('合成后台草稿不丢失');
-  const tools = page.locator('.lf-workspace-tools'); await tools.locator('summary').click();
-  await tools.getByRole('button', { name: '后台托管', exact: true }).click(); const background = page.getByRole('dialog', { name: '后台托管', exact: true }); await background.getByRole('checkbox', { name: '托管期间关闭窗口时，也收起到系统托盘', exact: true }).check(); await page.screenshot({ path: path.join(root, 'verification/hosting-background-dialog.png') });
+  const backgroundTrigger = page.locator('.lf-workspace-header').getByRole('button', { name: '后台托管', exact: true });
+  await backgroundTrigger.click(); const background = page.getByRole('dialog', { name: '后台托管', exact: true }); await background.getByRole('checkbox', { name: '托管期间关闭窗口时，也收起到系统托盘', exact: true }).check(); await page.screenshot({ path: path.join(root, 'verification/hosting-background-dialog.png') });
   await background.getByRole('button', { name: '保存并收起到托盘', exact: true }).click();
   await page.waitForFunction(async () => (await window.lumaflow.localBackgroundGet()).hidden);
   assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isDestroyed()), false);
@@ -87,7 +87,7 @@ try {
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close()); await page.waitForFunction(async () => (await window.lumaflow.localBackgroundGet()).hidden);
   await app.evaluate(() => globalThis.__fakeHost.tray.emit('click')); await page.waitForFunction(async () => !(await window.lumaflow.localBackgroundGet()).hidden);
   pass('Real tray hide/restore and close-to-tray retain window identity, background events and unsaved draft');
-  await page.evaluate(() => window.lumaflow.localBackgroundRecording(true)); await tools.locator('summary').click(); assert.equal(await tools.getByRole('button', { name: '后台托管', exact: true }).isDisabled(), true); await page.evaluate(() => window.lumaflow.localBackgroundRecording(false));
+  await page.evaluate(() => window.lumaflow.localBackgroundRecording(true)); assert.equal(await backgroundTrigger.isDisabled(), true); await page.evaluate(() => window.lumaflow.localBackgroundRecording(false));
   await app.evaluate(() => globalThis.__fakeHost.controller.setConnection({ status: 'not-open' })); await page.locator('.lf-runtime-chip').filter({ hasText: '未打开' }).waitFor();
   await app.evaluate(() => globalThis.__fakeHost.controller.setConnection({ status: 'window-open' })); await page.locator('.lf-runtime-chip').filter({ hasText: '已连接' }).waitFor();
   await app.evaluate(() => globalThis.__fakeHost.menu.items.find(item => item.label === '停止托管并返回').click()); await page.waitForFunction(async () => !(await window.lumaflow.localBackgroundGet()).running);

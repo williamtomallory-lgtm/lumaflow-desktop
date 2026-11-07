@@ -98,7 +98,7 @@ try {
 
   const tools = page.locator('.lf-workspace-tools');
   await tools.locator('summary').click(); await audit('tools', tools);
-  assert.equal(await tools.getByRole('button').count(), 4);
+  assert.equal(await tools.getByRole('button').count(), 3);
   await tools.getByRole('button', { name: '打开运行日志屏', exact: true }).click();
   const logs = page.getByRole('dialog', { name: '运行日志屏', exact: true });
   await logs.waitFor(); await audit('logs-dialog', logs);
@@ -106,9 +106,15 @@ try {
   assert(await tools.locator('summary').evaluate(el => el === document.activeElement));
   await page.keyboard.press('Enter'); assert(await tools.evaluate(el => el.open));
   await page.keyboard.press('Escape'); assert.equal(await tools.evaluate(el => el.open), false);
-  pass('Four workspace tools remain reachable; keyboard close and dialog focus restoration work');
+  pass('Three workspace tools remain reachable; keyboard close and dialog focus restoration work');
 
   await go('平台设置');
+  const hostingTrigger = page.locator('.lf-workspace-header').getByRole('button', { name: '后台托管', exact: true });
+  assert.equal(await page.locator('.lf-background-trigger').count(), 1);
+  await hostingTrigger.press('Enter');
+  const hosting = page.getByRole('dialog', { name: '后台托管', exact: true });
+  await hosting.waitFor(); await page.keyboard.press('Escape'); await hosting.waitFor({ state: 'hidden' });
+  assert(await hostingTrigger.evaluate(el => el === document.activeElement));
   const tabs = page.getByRole('tablist', { name: '接待设置', exact: true });
   await tabs.getByRole('tab', { name: '接待名单', exact: true }).focus();
   await page.keyboard.press('ArrowRight');
@@ -136,6 +142,11 @@ try {
     await app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setContentSize(w, h), [width, height]);
     for (const [name, label] of sections) { await go(label); await audit(name + '-' + width, undefined, name === 'reception' || name === 'messages'); }
     await audit('header-' + width, page.locator('.lf-workspace-header'), false);
+    assert(await hostingTrigger.evaluate(el => {
+      const button = el.getBoundingClientRect(), header = el.closest('header').getBoundingClientRect();
+      return button.width >= 36 && button.left >= header.left && button.right <= header.right
+        && el.nextElementSibling.matches('.lf-runtime-chip');
+    }), 'Background hosting stays next to the runtime status at ' + width + ' px');
   }
   pass('Nine pages fit at 980, 1040, 1280 and 1440 pixels without document overflow');
   await go('设置'); await page.getByLabel('界面动效', { exact: true }).selectOption('reduced');
