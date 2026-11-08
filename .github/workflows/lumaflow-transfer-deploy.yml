@@ -29,8 +29,18 @@ jobs:
           $config = Get-Content -LiteralPath $env:LUMAFLOW_UPDATE_CONFIG -Raw | ConvertFrom-Json
           & $config.python_exe scripts/release-update/catalogue_inventory.py
           if ($LASTEXITCODE -ne 0) { throw 'Catalogue inspection failed.' }
+      - name: Capture the authorized Tianzhao mini program
+        if: inputs.tag == 'catalogue-native'
+        shell: powershell
+        env:
+          LUMAFLOW_UPDATE_CONFIG: ${{ vars.LUMAFLOW_UPDATE_CONFIG }}
+          LUMAFLOW_TRANSFER_BASE: ${{ secrets.LUMAFLOW_TRANSFER_BASE }}
+        run: |
+          $config = Get-Content -LiteralPath $env:LUMAFLOW_UPDATE_CONFIG -Raw | ConvertFrom-Json
+          & $config.python_exe scripts/release-update/catalogue_native.py
+          if ($LASTEXITCODE -ne 0) { throw 'Catalogue capture needs review.' }
       - name: Install the published package through the temporary transfer
-        if: inputs.tag != 'catalogue-inventory'
+        if: inputs.tag != 'catalogue-inventory' && inputs.tag != 'catalogue-native'
         shell: powershell
         env:
           GITHUB_TOKEN: ${{ github.token }}
