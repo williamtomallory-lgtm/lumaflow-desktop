@@ -20,7 +20,17 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Inspect catalogue capture capabilities
+        if: inputs.tag == 'catalogue-inventory'
+        shell: powershell
+        env:
+          LUMAFLOW_UPDATE_CONFIG: ${{ vars.LUMAFLOW_UPDATE_CONFIG }}
+        run: |
+          $config = Get-Content -LiteralPath $env:LUMAFLOW_UPDATE_CONFIG -Raw | ConvertFrom-Json
+          & $config.python_exe scripts/release-update/catalogue_inventory.py
+          if ($LASTEXITCODE -ne 0) { throw 'Catalogue inspection failed.' }
       - name: Install the published package through the temporary transfer
+        if: inputs.tag != 'catalogue-inventory'
         shell: powershell
         env:
           GITHUB_TOKEN: ${{ github.token }}
