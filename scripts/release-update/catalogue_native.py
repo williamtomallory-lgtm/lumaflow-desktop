@@ -209,10 +209,11 @@ def main():
         if identity==last or not identity:
             time.sleep(.12)
             continue
+        if abs(time.time()-command.get('timestamp',0))>75:
+            last=identity
+            continue
         result={'id':identity,'host':socket.gethostname()}
         try:
-            if abs(time.time()-command['timestamp'])>75:
-                raise ValueError('Capture command expired')
             op=command['op']
             if op=='stop':
                 break
