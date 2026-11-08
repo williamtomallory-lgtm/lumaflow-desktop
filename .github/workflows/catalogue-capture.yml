@@ -1,0 +1,22 @@
+name: Inspect authorized catalogue capture computer
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: [self-hosted, Windows, X64, lumaflow-updater]
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Inspect current collection capabilities
+        shell: powershell
+        env:
+          LUMAFLOW_UPDATE_CONFIG: ${{ vars.LUMAFLOW_UPDATE_CONFIG }}
+        run: |
+          $config = Get-Content -LiteralPath $env:LUMAFLOW_UPDATE_CONFIG -Raw | ConvertFrom-Json
+          & $config.python_exe scripts/release-update/catalogue_inventory.py
+          if ($LASTEXITCODE -ne 0) { throw 'Catalogue inspection failed' }
