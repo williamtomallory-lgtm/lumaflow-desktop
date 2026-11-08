@@ -8,12 +8,17 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import socket
 import threading
 import time
 from urllib.request import Request, urlopen
+from zipfile import ZipFile, ZIP_DEFLATED
 
 from PIL import ImageGrab
+from PIL import Image
+import cv2
+import numpy as np
 
 import transfer_deploy
 
@@ -80,6 +85,114 @@ def main():
         user.SetCursorPos(pos.x,pos.y)
         time.sleep(.04)
 
+    def frame():
+        rect=bounds()
+        return ImageGrab.grab(bbox=(rect.left,rect.top,rect.right,rect.bottom),all_screens=True)
+
+    def normalized(image):
+        return image.crop((8,0,image.width-8,image.height)).resize((264,497))
+
+    def header(image):
+        return np.asarray(normalized(image).convert('L'))[15:33,103:164].astype(np.float32)
+
+    def difference(first,second):
+        return float(np.mean(np.abs(first.astype(np.float32)-second.astype(np.float32))))
+
+    def tap(x,y):
+        point(x,y)
+        user.mouse_event(2,0,0,0,0)
+        time.sleep(.06)
+        user.mouse_event(4,0,0,0,0)
+
+    def product(command):
+        x,y=command['point']
+        if not .1<=x<=.7 or not .19<=y<=.9:
+            raise ValueError('Product is outside the verified catalogue rows')
+        detail_ref=np.array(command['detail_header'],dtype=np.float32)
+        list_ref=np.array(command['list_header'],dtype=np.float32)
+        template=np.array(command['recommendation_template'],dtype=np.uint8)
+        if detail_ref.shape!=(18,61) or list_ref.shape!=(18,61) or template.shape!=(26,79):
+            raise ValueError('Unexpected product reference dimensions')
+        if difference(header(frame()),list_ref)>6:
+            raise RuntimeError('Product selection requires the verified list')
+        tap(x,y)
+        shots={}
+        def detail():
+            previous=None
+            for _ in range(35):
+                time.sleep(.18)
+                image=frame()
+                if difference(header(image),detail_ref)<=6:
+                    pixels=np.asarray(normalized(image).convert('L'))[40:279,8:249]
+                    if pixels.std()>8 and previous is not None and difference(previous,pixels)<2:
+                        return image
+                    previous=pixels
+            raise RuntimeError('Product detail did not finish loading')
+        main=detail()
+        shots['01-main.png']=main
+        gallery=[np.asarray(normalized(main).convert('L'))[40:279,8:249]]
+        for index in range(2,16):
+            point(.83,.35)
+            user.mouse_event(2,0,0,0,0)
+            try:
+                for i in range(1,13):
+                    point(.83+(.19-.83)*i/12,.35)
+            finally:
+                user.mouse_event(4,0,0,0,0)
+            image=detail()
+            pixels=np.asarray(normalized(image).convert('L'))[40:279,8:249]
+            if any(difference(pixels,old)<3 for old in gallery):
+                break
+            gallery.append(pixels.copy())
+            shots['02-gallery.png' if index==2 else f'gallery-{index:02}.png']=image
+        boundary='page-limit'
+        previous=None
+        stuck=0
+        for index in range(min(int(command.get('pages',90)),120)):
+            point(.69,.60)
+            user.mouse_event(0x800,0,0,-420 if index==0 else -170 if index==1 else -520,0)
+            time.sleep(.38)
+            image=frame()
+            if difference(header(image),detail_ref)>6:
+                raise RuntimeError('Product detail was covered')
+            pixels=np.asarray(normalized(image).convert('L'))
+            if previous is not None and difference(previous,pixels)<1:
+                stuck+=1
+                if stuck>=5:
+                    boundary='stationary'
+                    break
+            else:
+                stuck=0
+                shots[f'{index+3:02}-detail.png']=image
+                previous=pixels
+            matches=[]
+            for scale in (.90,1,1.10):
+                resized=cv2.resize(template,None,fx=scale,fy=scale)
+                scores=cv2.matchTemplate(pixels[34:451,80:185],resized,cv2.TM_CCOEFF_NORMED)
+                matches.append(cv2.minMaxLoc(scores)[1])
+            if max(matches)>.74:
+                boundary='candidate-recommendations'
+                break
+        identity=command['id']
+        for name,image in shots.items():
+            image.save(evidence/(identity+'-'+name))
+        bundle=io.BytesIO()
+        with ZipFile(bundle,'w',ZIP_DEFLATED) as archive:
+            for name,image in shots.items():
+                buffer=io.BytesIO()
+                image.save(buffer,format='PNG')
+                archive.writestr(name,buffer.getvalue())
+        if len(bundle.getvalue())>40*1024*1024:
+            raise ValueError('Product evidence exceeds the transfer frame limit')
+        tap(.065,.049)
+        for _ in range(30):
+            time.sleep(.15)
+            if difference(header(frame()),list_ref)<6:
+                break
+        else:
+            raise RuntimeError('Product did not return to the verified list')
+        return {'archive':base64.b64encode(bundle.getvalue()).decode(),'boundary':boundary,'images':len(shots)}
+
     while time.monotonic()<deadline and not stopped.is_set():
         try:
             with urlopen(address+'/task-ui.json',timeout=10) as response:
@@ -104,7 +217,9 @@ def main():
             if op=='stop':
                 break
             bounds()
-            if op=='click':
+            if op=='product':
+                result.update(product(command),status='PASS')
+            elif op=='click':
                 x,y=command['point']
                 if x>.72 or y>.90:
                     raise ValueError('Click is outside the detail and navigation controls')
@@ -131,17 +246,18 @@ def main():
                     user.mouse_event(4,0,0,0,0)
             elif op!='capture':
                 raise ValueError('Unknown capture operation')
-            time.sleep(.28 if op!='capture' else .03)
-            rect=bounds()
-            image=ImageGrab.grab(bbox=(rect.left,rect.top,rect.right,rect.bottom),all_screens=True)
-            # Keep full-resolution source images on the collection computer.
-            name=identity+'.png'
-            image.save(evidence/name)
-            image.thumbnail((528,994))
-            buffer=io.BytesIO()
-            image.save(buffer,format='PNG')
-            result.update(status='PASS',image=base64.b64encode(buffer.getvalue()).decode(),
-                          bounds=[rect.left,rect.top,rect.right,rect.bottom])
+            if op!='product':
+                time.sleep(.28 if op!='capture' else .03)
+                rect=bounds()
+                image=frame()
+                # Keep full-resolution source images on the collection computer.
+                name=identity+'.png'
+                image.save(evidence/name)
+                image.thumbnail((528,994))
+                buffer=io.BytesIO()
+                image.save(buffer,format='PNG')
+                result.update(status='PASS',image=base64.b64encode(buffer.getvalue()).decode(),
+                              bounds=[rect.left,rect.top,rect.right,rect.bottom])
         except Exception as error:
             result.update(status='review',error=str(error))
         raw=json.dumps(result,separators=(',',':')).encode()
