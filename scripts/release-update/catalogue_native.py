@@ -106,13 +106,16 @@ def main():
 
     def product(command):
         x,y=command['point']
-        if not .1<=x<=.7 or not .19<=y<=.9:
+        if not .1<=x<=.7 or not .19<=y<=.94:
             raise ValueError('Product is outside the verified catalogue rows')
         detail_ref=np.array(command['detail_header'],dtype=np.float32)
         list_ref=np.array(command['list_header'],dtype=np.float32)
         template=np.array(command['recommendation_template'],dtype=np.uint8)
         if detail_ref.shape!=(18,61) or list_ref.shape!=(18,61) or template.shape!=(26,79):
             raise ValueError('Unexpected product reference dimensions')
+        minimum_score=float(command.get('recommendation_threshold',.90))
+        if not .85<=minimum_score<=1:
+            raise ValueError('Unexpected recommendation match threshold')
         if difference(header(frame()),list_ref)>6:
             raise RuntimeError('Product selection requires the verified list')
         tap(x,y)
@@ -170,7 +173,7 @@ def main():
                 resized=cv2.resize(template,None,fx=scale,fy=scale)
                 scores=cv2.matchTemplate(pixels[34:451,80:185],resized,cv2.TM_CCOEFF_NORMED)
                 matches.append(cv2.minMaxLoc(scores)[1])
-            if max(matches)>.74:
+            if max(matches)>minimum_score:
                 boundary='candidate-recommendations'
                 break
         identity=command['id']
