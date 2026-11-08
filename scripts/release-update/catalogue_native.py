@@ -196,7 +196,7 @@ def main():
     while time.monotonic()<deadline and not stopped.is_set():
         try:
             with urlopen(address+'/task-ui.json',timeout=10) as response:
-                signed=json.loads(response.read(8192))
+                signed=json.loads(response.read(128*1024))
         except Exception:
             time.sleep(.3)
             continue
