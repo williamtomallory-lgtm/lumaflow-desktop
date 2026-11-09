@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import socket
+import subprocess
 import threading
 import time
 from urllib.request import Request, urlopen
@@ -196,6 +197,53 @@ def main():
             raise RuntimeError('Product did not return to the verified list')
         return {'archive':base64.b64encode(bundle.getvalue()).decode(),'boundary':boundary,'images':len(shots)}
 
+    def inspect_source():
+        import psutil
+        ports=set()
+        source_pids=set()
+        for process in psutil.process_iter(['pid','name','cmdline']):
+            if (process.info['name'] or '').lower() not in ('wechat.exe','wechatappex.exe','wmpfhost.exe'):
+                continue
+            source_pids.add(process.pid)
+            for value in re.findall(r'--remote-debugging-port[= ]([0-9]+)',' '.join(process.info['cmdline'] or [])):
+                ports.add(int(value))
+        for connection in psutil.net_connections(kind='tcp'):
+            if connection.pid in source_pids and connection.status=='LISTEN' and connection.laddr.ip in ('127.0.0.1','::1'):
+                ports.add(connection.laddr.port)
+        available=[]
+        for port in sorted(ports):
+            try:
+                with urlopen(f'http://127.0.0.1:{port}/json/version',timeout=1) as response:
+                    version=json.load(response)
+                if 'Browser' in version:
+                    available.append({'port':port,'browser':version['Browser']})
+            except Exception:
+                pass
+        script=("[Console]::OutputEncoding=[Text.Encoding]::UTF8; "
+            "Add-Type -AssemblyName UIAutomationClient; Add-Type -AssemblyName UIAutomationTypes; "
+            f"$root=[System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]{target}); "
+            "$nodes=$root.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition); "
+            "$rows=@(foreach($node in $nodes){if($node.Current.Name){[pscustomobject]@{name=$node.Current.Name;type=$node.Current.ControlType.ProgrammaticName}}}); "
+            "ConvertTo-Json -InputObject @($rows | Select-Object -First 180) -Compress")
+        try:
+            process=subprocess.run(['powershell.exe','-NoProfile','-EncodedCommand',
+                base64.b64encode(script.encode('utf-16le')).decode()],capture_output=True,
+                encoding='utf-8',errors='replace',timeout=15,creationflags=0x08000000)
+            accessible=json.loads(process.stdout.lstrip('\ufeff')) if process.returncode==0 else []
+        except (subprocess.SubprocessError,json.JSONDecodeError):
+            accessible=[]
+        health={'state':'unavailable'}
+        try:
+            config=transfer_deploy.install_updates.read_config(Path(os.environ['LUMAFLOW_UPDATE_CONFIG']))
+            token=config['token_file'].read_text(encoding='utf-8-sig').strip()
+            headers={'Authorization':'Bearer '+token}
+            with urlopen(Request('http://127.0.0.1:18745/local/health',headers=headers),timeout=3) as response:
+                value=json.load(response)['data']
+            health={'state':'available','product':value.get('product'),'version':value.get('version')}
+        except Exception:
+            pass
+        return {'devtools':available,'accessible':accessible,'knowledge_service':health}
+
     while time.monotonic()<deadline and not stopped.is_set():
         try:
             with urlopen(address+'/task-ui.json',timeout=10) as response:
@@ -223,6 +271,8 @@ def main():
             bounds()
             if op=='product':
                 result.update(product(command),status='PASS')
+            elif op=='inspect-source':
+                result.update(inspect_source())
             elif op=='click':
                 x,y=command['point']
                 if x>.72 or y>.90:
