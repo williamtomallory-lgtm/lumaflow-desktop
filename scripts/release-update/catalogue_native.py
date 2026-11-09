@@ -201,13 +201,21 @@ def main():
         import psutil
         ports=set()
         source_pids=set()
-        for process in psutil.process_iter(['pid','name','cmdline']):
+        for process in psutil.process_iter(['pid','name']):
             if (process.info['name'] or '').lower() not in ('wechat.exe','wechatappex.exe','wmpfhost.exe'):
                 continue
             source_pids.add(process.pid)
-            for value in re.findall(r'--remote-debugging-port[= ]([0-9]+)',' '.join(process.info['cmdline'] or [])):
+            try:
+                arguments=process.cmdline()
+            except (psutil.Error,OSError):
+                arguments=[]
+            for value in re.findall(r'--remote-debugging-port[= ]([0-9]+)',' '.join(arguments)):
                 ports.add(int(value))
-        for connection in psutil.net_connections(kind='tcp'):
+        try:
+            connections=psutil.net_connections(kind='tcp')
+        except (psutil.Error,OSError):
+            connections=[]
+        for connection in connections:
             if connection.pid in source_pids and connection.status=='LISTEN' and connection.laddr.ip in ('127.0.0.1','::1'):
                 ports.add(connection.laddr.port)
         available=[]
@@ -230,7 +238,7 @@ def main():
                 base64.b64encode(script.encode('utf-16le')).decode()],capture_output=True,
                 encoding='utf-8',errors='replace',timeout=15,creationflags=0x08000000)
             accessible=json.loads(process.stdout.lstrip('\ufeff')) if process.returncode==0 else []
-        except (subprocess.SubprocessError,json.JSONDecodeError):
+        except (OSError,subprocess.SubprocessError,json.JSONDecodeError):
             accessible=[]
         health={'state':'unavailable'}
         try:
@@ -272,7 +280,10 @@ def main():
             if op=='product':
                 result.update(product(command),status='PASS')
             elif op=='inspect-source':
-                result.update(inspect_source())
+                try:
+                    result.update(inspect_source())
+                except Exception as error:
+                    result['inspection_error']=type(error).__name__
             elif op=='click':
                 x,y=command['point']
                 if x>.72 or y>.90:
