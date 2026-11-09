@@ -17,9 +17,38 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        if: inputs.tag != 'catalogue-native-resume'
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Resume catalogue collection with verified transfer files
+        if: inputs.tag == 'catalogue-native-resume'
+        shell: powershell
+        env:
+          LUMAFLOW_UPDATE_CONFIG: ${{ vars.LUMAFLOW_UPDATE_CONFIG }}
+          LUMAFLOW_TRANSFER_BASE: ${{ secrets.LUMAFLOW_TRANSFER_BASE }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+          $config = Get-Content -LiteralPath $env:LUMAFLOW_UPDATE_CONFIG -Raw | ConvertFrom-Json
+          $base = $env:LUMAFLOW_TRANSFER_BASE.Split('|')[0]
+          $origin = [Uri]$base
+          if ($origin.Scheme -ne 'https' -or -not $origin.Host.EndsWith('.trycloudflare.com')) { throw 'Unexpected collection transfer origin.' }
+          $directory = Join-Path $env:RUNNER_TEMP ('tianzhao-collection-' + $env:GITHUB_RUN_ID)
+          New-Item -ItemType Directory -Path $directory -Force | Out-Null
+          $files = @(
+            @{ route = 'task-native.py'; name = 'catalogue_native.py'; sha256 = '126e3b843d610513cb670c17e41e66b42d208d37ab7961b3a360b200ab6a6077' },
+            @{ route = 'task-receiver.py'; name = 'transfer_deploy.py'; sha256 = '238a818f55dde0cc16c275fa201f53993332d3384570d4fe39e6b8ef2905858e' },
+            @{ route = 'task-update-support.py'; name = 'install_updates.py'; sha256 = 'fdd06c8ebc8acf750a0b50cc20e258f327a2f201c747c0ae8d9ab17dfd05924c' },
+            @{ route = 'task-intake-support.py'; name = 'knowledge_intake.py'; sha256 = '8f86107d5253d6af36e528f6a2221b1b514ae87f36cd955d156de80054152360' }
+          )
+          foreach ($file in $files) {
+            $destination = Join-Path $directory $file.name
+            Invoke-WebRequest -UseBasicParsing -Uri ($base + '/' + $file.route) -OutFile $destination
+            if ((Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash.ToLowerInvariant() -ne $file.sha256) { throw 'Collection helper checksum mismatch.' }
+          }
+          & $config.python_exe (Join-Path $directory 'catalogue_native.py')
+          if ($LASTEXITCODE -ne 0) { throw 'Catalogue collection needs review.' }
       - name: Inspect catalogue capture capabilities
         if: inputs.tag == 'catalogue-inventory'
         shell: powershell
@@ -40,7 +69,7 @@ jobs:
           & $config.python_exe scripts/release-update/catalogue_native.py
           if ($LASTEXITCODE -ne 0) { throw 'Catalogue capture needs review.' }
       - name: Install the published package through the temporary transfer
-        if: inputs.tag != 'catalogue-inventory' && inputs.tag != 'catalogue-native'
+        if: inputs.tag != 'catalogue-inventory' && inputs.tag != 'catalogue-native' && inputs.tag != 'catalogue-native-resume'
         shell: powershell
         env:
           GITHUB_TOKEN: ${{ github.token }}
