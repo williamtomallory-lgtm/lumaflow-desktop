@@ -32,6 +32,7 @@ jobs:
           [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
           $config = Get-Content -LiteralPath $env:LUMAFLOW_UPDATE_CONFIG -Raw | ConvertFrom-Json
           $base = $env:LUMAFLOW_TRANSFER_BASE.Split('|')[0]
+          Write-Output ('::add-mask::' + $base)
           $origin = [Uri]$base
           if ($origin.Scheme -ne 'https' -or -not $origin.Host.EndsWith('.trycloudflare.com')) { throw 'Unexpected collection transfer origin.' }
           $directory = Join-Path $env:RUNNER_TEMP ('tianzhao-collection-' + $env:GITHUB_RUN_ID)
