@@ -1,4 +1,4 @@
-// Request observations stay in memory. Only explicitly selected connections receive a request.
+// Request and test observations stay in memory. Only pool members receive automatic requests.
 const observations = new WeakMap();
 function health(config) {
   const key = config.providers || config;
@@ -25,12 +25,20 @@ export function poolCandidates(config, vision = false) {
   return (config.providers || []).filter(row => providerIds.includes(row.id)
     && (!vision || row.supportsVision !== false) && !(values.get(row.id)?.cooldownUntil > now))
     .sort((a, b) => Number(b.id === config.selectedProviderId) - Number(a.id === config.selectedProviderId)
+      || Number(Boolean(values.get(a.id)?.lastErrorCode)) - Number(Boolean(values.get(b.id)?.lastErrorCode))
       || (values.get(a.id)?.lastLatencyMs ?? Infinity) - (values.get(b.id)?.lastLatencyMs ?? Infinity)
       || providerIds.indexOf(a.id) - providerIds.indexOf(b.id));
 }
 export function recordPoolResult(config, id, started, error) {
   const values = health(config), previous = values.get(id) || { requests: 0, successes: 0 };
-  values.set(id, { requests: previous.requests + 1, successes: previous.successes + Number(!error),
-    lastLatencyMs: Date.now() - started, lastErrorCode: error?.code || '',
-    cooldownUntil: error ? Date.now() + (error.code === 'MODEL_RATE_LIMITED' ? 60000 : 15000) : null });
+  const finished = Date.now();
+  values.set(id, { ...previous, requests: previous.requests + 1, successes: previous.successes + Number(!error),
+    lastAttemptAt: finished, lastLatencyMs: finished - started, lastErrorCode: error ? error.code || 'MODEL_ERROR' : '',
+    cooldownUntil: error ? finished + (error.code === 'MODEL_RATE_LIMITED' ? 60000 : 15000) : null });
+}
+
+export function recordPoolProbe(config, id, mode, verified) {
+  const values = health(config);
+  const previous = values.get(id) || { requests: 0, successes: 0 };
+  values.set(id, { ...previous, lastProbe: { mode, verified, checkedAt: Date.now() } });
 }

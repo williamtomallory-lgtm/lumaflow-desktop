@@ -1,0 +1,42 @@
+flowchart LR
+ root["知识库<br/>功能点击分支"]:::entry
+ root --> b0["点击 Agent / 资料分组"]:::current
+ b0 --> b0s["该范围的知识列表"]:::current
+ b0s --> b0a0["选择一项"]:::current
+ b0a0 --> b0r0["查看资料状态、名称与来源"]:::current
+ root --> b1["点击上传 / 添加资料"]:::current
+ b1 --> b1s["本地文件选择与导入"]:::current
+ b1s --> b1a0["支持格式且可读取"]:::current
+ b1a0 --> b1r0["建立条目 → 索引 → 显示可检索"]:::current
+ b1s --> b1a1["格式错误或读取失败"]:::current
+ b1a1 --> b1r1["显示原因，不伪装索引成功"]:::current
+ root --> b2["点击搜索"]:::current
+ b2 --> b2s["关键词输入与检索结果"]:::current
+ b2s --> b2a0["点击匹配结果"]:::current
+ b2a0 --> b2r0["展开摘要、原文与来源"]:::current
+ b2s --> b2a1["没有匹配"]:::current
+ b2a1 --> b2r1["显示空结果，可调整查询"]:::current
+ root --> b3["点击查看 / 下载"]:::current
+ b3 --> b3s["资料预览或保存对话框"]:::current
+ b3s --> b3a0["打开原始资料"]:::current
+ b3a0 --> b3r0["核对型号、参数与图片"]:::current
+ b3s --> b3a1["取消保存"]:::current
+ b3a1 --> b3r1["返回列表"]:::current
+ root --> b4["点击重建索引 / 删除"]:::current
+ b4 --> b4s["索引操作或删除确认"]:::current
+ b4s --> b4a0["确认重建"]:::current
+ b4a0 --> b4r0["显示执行中、成功或失败"]:::current
+ b4s --> b4a1["确认删除"]:::current
+ b4a1 --> b4r1["移除知识条目；取消则保留"]:::current
+ root -.-> b5["新增：引用片段"]:::planned
+ b5 --> b5s["出处、段落与原图入口"]:::planned
+ b5s -.-> b5a0["查看来源"]:::planned
+ b5a0 --> b5r0["从回复草稿回到具体依据"]:::planned
+ root -.-> b6["新增：资料与客户记忆分开"]:::planned
+ b6 --> b6s["产品事实 / 客户记忆入口"]:::planned
+ b6s -.-> b6a0["管理客户记忆"]:::planned
+ b6a0 --> b6r0["转到聊天整理；确认、失效均保留来源"]:::planned
+ classDef entry fill:#286044,color:#fff,stroke:#286044,stroke-width:2px
+ classDef current fill:#fff,color:#20372a,stroke:#90ad9b,stroke-width:1.2px
+ classDef planned fill:#eaf3ed,color:#20372a,stroke:#527f63,stroke-dasharray:5 4,stroke-width:1.3px
+ classDef limit fill:#fff5e4,color:#6c4a1d,stroke:#bb975b,stroke-width:1.2px

@@ -1,0 +1,46 @@
+flowchart LR
+ root["新增重点：全量联系人与历史同步<br/>功能点击分支"]:::entry
+ root -.-> b0["进入平台设置 → 数据同步"]:::planned
+ b0 --> b0s["选择本机数据库或可信导出文件"]:::planned
+ b0s -.-> b0a0["检测本机账号"]:::planned
+ b0a0 --> b0r0["列出来源账号与当前读取状态"]:::planned
+ b0s -.-> b0a1["未登录 / 不可读取"]:::planned
+ b0a1 --> b0r1["显示原因；登录对应账号或选择可读来源"]:::planned
+ root -.-> b1["选择账号 → 开始同步"]:::planned
+ b1 --> b1s["校验来源身份、读取条件与空间"]:::planned
+ b1s -.-> b1a0["检查通过"]:::planned
+ b1a0 --> b1r0["开始只读副本与联系人、会话、消息归档"]:::planned
+ b1s -.-> b1a1["检查失败 / 空间不足"]:::planned
+ b1a1 --> b1r1["本次不提交，保留之前成功的归档"]:::planned
+ root -.-> b2["同步进度页"]:::planned
+ b2 --> b2s["分阶段显示正在处理什么"]:::planned
+ b2s -.-> b2a0["点击取消"]:::planned
+ b2a0 --> b2r0["回滚本次未完成写入；可重新开始"]:::planned
+ b2s -.-> b2a1["完成全部阶段"]:::planned
+ b2a1 --> b2r1["显示来源、日期范围、联系人、会话和消息数"]:::planned
+ b2s -.-> b2a2["再次同步"]:::planned
+ b2a2 --> b2r2["按稳定消息身份合并，重复记录不新增"]:::planned
+ root -.-> b3["点击查看联系人 / 查看历史"]:::planned
+ b3 --> b3s["聊天整理 → 微信联系人与历史"]:::planned
+ b3s -.-> b3a0["搜昵称 / 备注 / 来源身份"]:::planned
+ b3a0 --> b3r0["同名对象分开显示；点选后查看消息"]:::planned
+ b3s -.-> b3a1["选择有消息会话"]:::planned
+ b3a1 --> b3r1["展示消息原文、方向与原始时间"]:::planned
+ b3s --> b3a2["选择无消息联系人"]:::limit
+ b3a2 --> b3r2["显示本机没有该会话历史"]:::limit
+ root -.-> b4["检查完整历史的覆盖范围"]:::planned
+ b4 --> b4s["覆盖说明与媒体状态"]:::planned
+ b4s --> b4a0["早期记录只在手机"]:::limit
+ b4a0 --> b4r0["先用微信迁移到电脑，再重新同步"]:::limit
+ b4s --> b4a1["图片 / 语音等原件缺失"]:::limit
+ b4a1 --> b4r1["标记未获取，不能宣称媒体已完整同步"]:::limit
+ root -.-> b5["选择联系人用于接待或任务"]:::planned
+ b5 --> b5s["独立确认目标与权限"]:::planned
+ b5s -.-> b5a0["明确加入允许名单 / 创建任务"]:::planned
+ b5a0 --> b5r0["才进入后续接待或计划流程"]:::planned
+ b5s -.-> b5a1["只做历史同步"]:::planned
+ b5a1 --> b5r1["不发消息、不调用模型、不增加新接待次数"]:::planned
+ classDef entry fill:#286044,color:#fff,stroke:#286044,stroke-width:2px
+ classDef current fill:#fff,color:#20372a,stroke:#90ad9b,stroke-width:1.2px
+ classDef planned fill:#eaf3ed,color:#20372a,stroke:#527f63,stroke-dasharray:5 4,stroke-width:1.3px
+ classDef limit fill:#fff5e4,color:#6c4a1d,stroke:#bb975b,stroke-width:1.2px

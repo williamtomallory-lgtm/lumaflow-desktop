@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { installWechatResponsiveness } from './install-wechat-responsiveness.mjs';
 
 const once = (text, before, after) => {
   if (text.split(before).length !== 2) throw Error('Reception patch anchor changed: ' + before.slice(0, 90));
@@ -205,5 +206,6 @@ export async function installReceptionRepair(root, unpacked = path.join(root, 'a
     renderer=once(renderer,'  }, [state.timeline]);','  }, [state.timeline,state.phase]);');
     await fs.writeFile(rendererPath,renderer);
   }
+  await installWechatResponsiveness(root, native, assets);
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await installReceptionRepair(path.resolve(import.meta.dirname, '..'));

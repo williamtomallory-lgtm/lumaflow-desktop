@@ -1,0 +1,36 @@
+flowchart LR
+ root["模型与 API<br/>功能点击分支"]:::entry
+ root --> b0["点击自动选择池 / 自定义 API"]:::current
+ b0 --> b0s["连接模式页签"]:::current
+ b0s --> b0a0["刷新状态 → 保存选择"]:::current
+ b0a0 --> b0r0["更新当前模式和选中的连接"]:::current
+ root --> b1["点击连接检测 / 文字测试 / 视觉回复测试"]:::current
+ b1 --> b1s["对应测试结果区"]:::current
+ b1s --> b1a0["连接可用"]:::current
+ b1a0 --> b1r0["显示该项检查结果与响应"]:::current
+ b1s --> b1a1["密钥、网络或模型不匹配"]:::current
+ b1a1 --> b1r1["显示具体失败；不视为整体接待成功"]:::current
+ root --> b2["点击编辑优先连接 / ＋添加连接"]:::current
+ b2 --> b2s["地址、密钥与模型表单"]:::current
+ b2s --> b2a0["测试此连接"]:::current
+ b2a0 --> b2r0["验证当前填写的连接"]:::current
+ b2s --> b2a1["保存并使用此连接"]:::current
+ b2a1 --> b2r1["校验后保存并选用"]:::current
+ b2s --> b2a2["放弃修改"]:::current
+ b2a2 --> b2r2["返回原配置"]:::current
+ root --> b3["点击编辑 / 删除连接"]:::current
+ b3 --> b3s["连接编辑或删除确认"]:::current
+ b3s --> b3a0["确认修改 / 删除"]:::current
+ b3a0 --> b3r0["更新连接列表；取消则保留"]:::current
+ root --> b4["点击添加免费模型池"]:::current
+ b4 --> b4s["模型池配置"]:::current
+ b4s --> b4a0["保存配置"]:::current
+ b4a0 --> b4r0["加入可选择的连接池；可用性另行检测"]:::current
+ root -.-> b5["新增：按任务指定模型与上限"]:::planned
+ b5 --> b5s["用途与调用限额设置"]:::planned
+ b5s -.-> b5a0["选择分流 / 草稿 / 整理用途"]:::planned
+ b5a0 --> b5r0["保存对应模型与单次调用上限"]:::planned
+ classDef entry fill:#286044,color:#fff,stroke:#286044,stroke-width:2px
+ classDef current fill:#fff,color:#20372a,stroke:#90ad9b,stroke-width:1.2px
+ classDef planned fill:#eaf3ed,color:#20372a,stroke:#527f63,stroke-dasharray:5 4,stroke-width:1.3px
+ classDef limit fill:#fff5e4,color:#6c4a1d,stroke:#bb975b,stroke-width:1.2px

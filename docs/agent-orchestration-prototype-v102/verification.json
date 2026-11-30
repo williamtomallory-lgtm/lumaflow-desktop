@@ -1,0 +1,417 @@
+{
+  "date": "2026-11-11",
+  "baseline": "V1.0.2",
+  "scope": "standalone synthetic prototypes only",
+  "realWeChatOperations": false,
+  "realMessagesSent": false,
+  "results": [
+    {
+      "prototype": 1,
+      "title": "LumaFlow V1.0.2 · 接待工作台原型",
+      "navigation": [
+        "messages",
+        "flow",
+        "platform",
+        "agents",
+        "knowledge",
+        "tasks",
+        "organize",
+        "analytics",
+        "models",
+        "settings"
+      ],
+      "errors": [],
+      "externalRequests": [],
+      "checks": [
+        {
+          "view": "desktop-initial",
+          "horizontalOverflow": false,
+          "contrast": [],
+          "smallText": [],
+          "brokenImages": [],
+          "textLength": 835
+        },
+        {
+          "view": "page-messages",
+          "horizontalOverflow": false,
+          "contrast": [],
+          "smallText": [],
+          "brokenImages": [],
+          "textLength": 835
+        },
+        {
+          "view": "page-flow",
+          "horizontalOverflow": false,
+          "contrast": [],
+          "smallText": [],
+          "brokenImages": [],
+          "textLength": 581
+        },
+        {
+          "view": "page-platform",
+          "horizontalOverflow": false,
+          "contrast": [],
+          "smallText": [],
+          "brokenImages": [],
+          "textLength": 495
+        },
+        {
+          "view": "page-agents",
+          "horizontalOverflow": false,
+          "contrast": [],
+          "smallText": [],
+          "brokenImages": [],
+          "textLength": 532
+        },
+        {
+          "view": "page-knowledge",
+          "horizontalOverflow": false,
+          "contrast": [],
+          "smallText": [],
+          "brokenImages": [],
+          "textLength": 348
+        },
+        {
+          "view": "page-tasks",
+          "horizontalOverflow": false,
+          "contrast": [],
+          "smallText": [],
+          "brokenImages": [],
+          "textLength": 514
+        },
+        {
+          "view": "page-organize",
+          "horizontalOverflow": false,
+          "contrast": [],
+          "smallText": [],
+          "brokenImages": [],
+          "textLength": 303
+        },
+        {
+          "view": "page-analytics",
+          "horizontalOverflow": false,
+          "contrast": [],
+          "smallText": [],
+          "brokenImages": [],
+          "textLength": 513
+        },
+        {
+          "view": "page-models",
+          "horizontalOverflow": false,
+          "contrast": [],
+          "smallText": [],
+          "brokenImages": [],
+          "textLength": 305
+        },
+        {
+          "view": "page-settings",
+          "horizontalOverflow": false,
+          "contrast": [],
+          "smallText": [],
+          "brokenImages": [],
+          "textLength": 370
+        },
+        {
+          "view": "compact-initial",
+          "horizontalOverflow": false,
+          "contrast": [],
+          "smallText": [],
+          "brokenImages": [],
+          "textLength": 581
+        },
+        {
+          "view": "mobile-initial",
+          "horizontalOverflow": false,
+          "contrast": [],
+          "smallText": [],
+          "brokenImages": [],
+          "textLength": 297
+        }
+      ]
+    },
+    {
+      "prototype": 2,
+      "title": "LumaFlow V1.0.2 · 流程工作室",
+      "navigation": [
+        "messages",
+        "flow",
+        "platforms",
+        "agents",
+        "knowledge",
+        "tasks",
+        "organize",
+        "analytics",
+        "models",
+        "settings"
+      ],
+      "errors": [],
+      "externalRequests": [],
+      "checks": [
+        {
+          "view": "desktop-initial",
+          "horizontalOverflow": false,
+          "contrast": [],
+          "smallText": [],
+          "brokenImages": [],
+          "textLength": 724
+        },
+        {
+          "view": "page-messages",
+          "horizontalOverflow": false,
+          "contrast": [],
+          "smallText": [],
+          "brokenImages": [],
+          "textLength": 464
+        },
+        {
+          "view": "page-flow",
+          "horizontalOverflow": false,
+          "contrast": [],
+          "smallText": [],
+          "brokenImages": [],
+          "textLength": 724
+        },
+        {
+          "view": "page-platforms",
+          "horizontalOverflow": false,
+          "contrast": [],
+          "smallText": [],
+          "brokenImages": [],
+          "textLength": 392
+        },
+        {
+          "view": "page-agents",
+          "horizontalOverflow": false,
+          "contrast": [],
+          "smallText": [],
+          "brokenImages": [],
+          "textLength": 354
+        },
+        {
+          "view": "page-knowledge",
+          "horizontalOverflow": false,
+          "contrast": [],
+          "smallText": [],
+          "brokenImages": [],
+          "textLength": 287
+        },
+        {
+          "view": "page-tasks",
+          "horizontalOverflow": false,
+          "contrast": [],
+          "smallText": [],
+          "brokenImages": [],
+          "textLength": 416
+        },
+        {
+          "view": "page-organize",
+          "horizontalOverflow": false,
+          "contrast": [],
+          "smallText": [],
+          "brokenImages": [],
+          "textLength": 241
+        },
+        {
+          "view": "page-analytics",
+          "horizontalOverflow": false,
+          "contrast": [],
+          "smallText": [],
+          "brokenImages": [],
+          "textLength": 404
+        },
+        {
+          "view": "page-models",
+          "horizontalOverflow": false,
+          "contrast": [],
+          "smallText": [],
+          "brokenImages": [],
+          "textLength": 300
+        },
+        {
+          "view": "page-settings",
+          "horizontalOverflow": false,
+          "contrast": [],
+          "smallText": [],
+          "brokenImages": [],
+          "textLength": 281
+        },
+        {
+          "view": "compact-initial",
+          "horizontalOverflow": false,
+          "contrast": [],
+          "smallText": [],
+          "brokenImages": [],
+          "textLength": 714
+        },
+        {
+          "view": "mobile-initial",
+          "horizontalOverflow": false,
+          "contrast": [],
+          "smallText": [],
+          "brokenImages": [],
+          "textLength": 609
+        }
+      ]
+    },
+    {
+      "prototype": 3,
+      "title": "LumaFlow V1.0.2 · 任务协作台",
+      "navigation": [
+        "messages",
+        "flow",
+        "agents",
+        "knowledge",
+        "tasks",
+        "organize",
+        "data",
+        "platforms",
+        "models",
+        "settings"
+      ],
+      "errors": [],
+      "externalRequests": [],
+      "checks": [
+        {
+          "view": "desktop-initial",
+          "horizontalOverflow": false,
+          "contrast": [],
+          "smallText": [],
+          "brokenImages": [],
+          "textLength": 907
+        },
+        {
+          "view": "page-messages",
+          "horizontalOverflow": false,
+          "contrast": [],
+          "smallText": [],
+          "brokenImages": [],
+          "textLength": 630
+        },
+        {
+          "view": "page-flow",
+          "horizontalOverflow": false,
+          "contrast": [],
+          "smallText": [],
+          "brokenImages": [],
+          "textLength": 626
+        },
+        {
+          "view": "page-agents",
+          "horizontalOverflow": false,
+          "contrast": [],
+          "smallText": [],
+          "brokenImages": [],
+          "textLength": 471
+        },
+        {
+          "view": "page-knowledge",
+          "horizontalOverflow": false,
+          "contrast": [],
+          "smallText": [],
+          "brokenImages": [],
+          "textLength": 451
+        },
+        {
+          "view": "page-tasks",
+          "horizontalOverflow": false,
+          "contrast": [],
+          "smallText": [],
+          "brokenImages": [],
+          "textLength": 907
+        },
+        {
+          "view": "page-organize",
+          "horizontalOverflow": false,
+          "contrast": [],
+          "smallText": [],
+          "brokenImages": [],
+          "textLength": 308
+        },
+        {
+          "view": "page-data",
+          "horizontalOverflow": false,
+          "contrast": [],
+          "smallText": [],
+          "brokenImages": [],
+          "textLength": 795
+        },
+        {
+          "view": "page-platforms",
+          "horizontalOverflow": false,
+          "contrast": [],
+          "smallText": [],
+          "brokenImages": [],
+          "textLength": 531
+        },
+        {
+          "view": "page-models",
+          "horizontalOverflow": false,
+          "contrast": [],
+          "smallText": [],
+          "brokenImages": [],
+          "textLength": 403
+        },
+        {
+          "view": "page-settings",
+          "horizontalOverflow": false,
+          "contrast": [],
+          "smallText": [],
+          "brokenImages": [],
+          "textLength": 486
+        },
+        {
+          "view": "compact-initial",
+          "horizontalOverflow": false,
+          "contrast": [],
+          "smallText": [],
+          "brokenImages": [],
+          "textLength": 907
+        },
+        {
+          "view": "mobile-initial",
+          "horizontalOverflow": false,
+          "contrast": [],
+          "smallText": [],
+          "brokenImages": [],
+          "textLength": 550
+        }
+      ]
+    }
+  ],
+  "status": "PASS",
+  "interactionReview": {
+    "disposition": "ship-for-prototype-selection",
+    "issuesResolved": [
+      "A conversation draft/note/handoff/delivery state isolation",
+      "B internal notes separated from public draft in flow confirmation",
+      "B unknown delivery cannot be reset by trial run; receipt-check wording consistent",
+      "C Agent/node/model/settings saved values survive navigation",
+      "C desktop and mobile primary task actions stay visible"
+    ],
+    "publicReplyConfirmation": "verified in all three prototypes",
+    "flowHumanPause": "verified",
+    "realPlatformConnections": false
+  },
+  "artifacts": [
+    {
+      "file": "plan.html",
+      "sha256": "da378192928a38a695ca898c2a9c934fcb601e2c21d51c72d895ff8f58dcdfd6"
+    },
+    {
+      "file": "index.html",
+      "sha256": "1d5aa041d67196be61ee9d912a2eb1a8b92587f51813c7e2e21d209bb6721106"
+    },
+    {
+      "file": "design-demos/dir-1.html",
+      "sha256": "59c8265a08b4c64e051d1d79115b9d1360cdc56cb080fbc75be99d241b57df48"
+    },
+    {
+      "file": "design-demos/dir-2.html",
+      "sha256": "e5a30b3dd9374a39f092f90df73475c338317920c22d68fb6221ba7c5d3581bc"
+    },
+    {
+      "file": "design-demos/dir-3.html",
+      "sha256": "57f6b89ff1389722515a8c6fb08b82fea1382258aa7ebf8195e5d03c1a8565dd"
+    }
+  ]
+}

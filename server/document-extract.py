@@ -9,6 +9,8 @@ import sys
 import zipfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).with_name('chat-document-deps.zip')))
+
 MAX_CHARACTERS = 4_000_000
 MAX_EXPANDED_BYTES = 100 * 1024 * 1024
 

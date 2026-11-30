@@ -1,0 +1,40 @@
+flowchart LR
+ root["平台设置<br/>功能点击分支"]:::entry
+ root --> b0["点击接待名单"]:::current
+ b0 --> b0s["接待对象设置"]:::current
+ b0s --> b0a0["添加 / 移除 / 保存"]:::current
+ b0a0 --> b0r0["更新允许或排除名单"]:::current
+ b0s -.-> b0a1["新增：从同步通讯录选"]:::planned
+ b0a1 --> b0r1["同名对象按身份分列，确认后加入名单"]:::planned
+ root --> b1["点击人设与指令"]:::current
+ b1 --> b1s["当前 Agent 的接待要求"]:::current
+ b1s --> b1a0["修改并保存"]:::current
+ b1a0 --> b1r0["保存接待口径与边界"]:::current
+ root --> b2["点击回复测试"]:::current
+ b2 --> b2s["来信输入与测试结果"]:::current
+ b2s --> b2a0["输入测试来信 → 生成"]:::current
+ b2a0 --> b2r0["展示回复草稿或明确失败原因"]:::current
+ root --> b3["点击运行日志"]:::current
+ b3 --> b3s["接待日志查看器"]:::current
+ b3s --> b3a0["刷新 / 查看记录"]:::current
+ b3a0 --> b3r0["查看当次接待处理情况"]:::current
+ root --> b4["点击高级设置"]:::current
+ b4 --> b4s["时间、群聊规则等设置"]:::current
+ b4s --> b4a0["修改并保存"]:::current
+ b4a0 --> b4r0["保存接待约束"]:::current
+ root -.-> b5["新增：数据同步"]:::planned
+ b5 --> b5s["账号与来源选择页"]:::planned
+ b5s -.-> b5a0["检测账号 → 选择来源"]:::planned
+ b5a0 --> b5r0["展示可读取、未登录、不可读取状态"]:::planned
+ b5s -.-> b5a1["开始 / 取消 / 重试"]:::planned
+ b5a1 --> b5r1["进入独立全量同步流程图"]:::planned
+ b5s -.-> b5a2["查看联系人与历史"]:::planned
+ b5a2 --> b5r2["跳转聊天整理的历史页签"]:::planned
+ root -.-> b6["新增：Chatwoot 桥接"]:::planned
+ b6 --> b6s["收件箱 / 会话 / 回执映射向导"]:::planned
+ b6s -.-> b6a0["检查配置"]:::planned
+ b6a0 --> b6r0["显示待配置或检查结果，连接需另行验证"]:::planned
+ classDef entry fill:#286044,color:#fff,stroke:#286044,stroke-width:2px
+ classDef current fill:#fff,color:#20372a,stroke:#90ad9b,stroke-width:1.2px
+ classDef planned fill:#eaf3ed,color:#20372a,stroke:#527f63,stroke-dasharray:5 4,stroke-width:1.3px
+ classDef limit fill:#fff5e4,color:#6c4a1d,stroke:#bb975b,stroke-width:1.2px

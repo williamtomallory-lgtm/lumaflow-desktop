@@ -36,7 +36,18 @@ test('local routing keeps exact allow/deny scopes, confirmed types and group swi
   const result = await layaNavigation({ observation: observation(rows), known, laya,
     rule: { ...rule, reply_mode: 'allowlist', allow_titles: ['允许', '屏蔽', '群'], deny_titles: ['屏蔽'], group_reply_enabled: false } });
   assert.deepEqual(result.candidates.map(item => item.title), ['允许']);
-  assert.equal(Object.keys(laya.calls[0].state.candidates).length, 1);
+  assert.equal(result.source, 'local_ocr');
+  assert.equal(laya.calls.length, 0);
+});
+
+test('live switching takes the first fully verified unread row without a ranking request', async () => {
+  const laya=fakeLaya('c0');
+  const rows=[row('较下方',{rect:{x:0,y:.6,width:1,height:.1}}),row('较上方')];
+  const known=rows.map(item=>({title:item.title,type:'private'}));
+  const result=await layaNavigation({observation:observation(rows),rule,known,laya,preferFirst:true});
+  assert.equal(result.source,'local_ocr');
+  assert.deepEqual(result.candidates.map(item=>item.title),['较上方']);
+  assert.equal(laya.calls.length,0);
 });
 
 test('stale, duplicate, incomplete, read and conflicting evidence falls back without inference', async () => {
@@ -49,7 +60,7 @@ test('stale, duplicate, incomplete, read and conflicting evidence falls back wit
 });
 
 test('unavailable, truncated, invalid or failed local decisions retain the original path', async () => {
-  const args = { observation: observation([row('客户')]), rule, known: [{ title: '客户', type: 'private' }] };
+  const args = { observation: observation([row('客户'), row('客户乙', { rect: { x: 0, y: .4, width: 1, height: .1 } })]), rule, known: [{ title: '客户', type: 'private' }, { title: '客户乙', type: 'private' }] };
   assert.equal(await layaNavigation({ ...args, laya: { status: () => ({ ready: false }) } }), null);
   assert.equal(await layaNavigation({ ...args, laya: fakeLaya('invented') }), null);
   assert.equal(await layaNavigation({ ...args, laya: { status: () => ({ ready: true }), decide: async () => { throw Error('offline'); } } }), null);
@@ -82,7 +93,7 @@ test('a changed sidebar after local inference never switches the native target',
   assert.equal(opened, 0); assert.match(warning, /列表已变化/);
 });
 
-test('authenticated LumaFlow navigation uses local Laya with no configured cloud provider', async () => {
+test('authenticated LumaFlow navigation can select one verified unread chat without inference', async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumaflow-laya-test-'));
   const app = createLocalServer({ dataDirectory: directory, port: 0, layaService: fakeLaya() });
   try {
@@ -98,8 +109,25 @@ test('authenticated LumaFlow navigation uses local Laya with no configured cloud
       body: JSON.stringify({ local_context: { navigation_only: true, navigation_observation: observation([row('客户')]) } }) });
     assert.equal(response.status, 200);
     const result = await response.json();
-    assert.equal(result.local_navigation.source, 'local_laya');
+    assert.equal(result.local_navigation.source, 'local_ocr');
     assert.equal(result.local_navigation.candidates[0].title, '客户');
+    app.store.state.receptionChatTypes.push({ title: '客户乙', type: 'private' });
+    const more = [row('客户乙', { rect: { x: 0, y: .1, width: 1, height: .1 } }), row('客户')];
+    const navigate = async () => {
+      const response = await fetch(url + '/client/yijian/reply/responses?platform=wechat', { method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + app.store.token },
+        body: JSON.stringify({ local_context: { navigation_only: true, navigation_observation: observation(more) } }) });
+      assert.equal(response.status, 200);
+      return (await response.json()).local_navigation;
+    };
+    app.laya.decide = async () => ({ answers: { next_chat: { choice: 'c1' } }, model: 'fixture', latency_ms: 12 });
+    const ranked = await navigate();
+    assert.equal(ranked.source, 'local_laya');
+    assert.equal(ranked.candidates[0].title, '客户');
+    app.laya.decide = async () => { throw new Error('busy'); };
+    const fallback = await navigate();
+    assert.equal(fallback.source, 'local_ocr');
+    assert.equal(fallback.candidates[0].title, '客户乙');
   } finally {
     if (app.server.listening) await new Promise(resolve => app.server.close(resolve));
     assert.equal(path.dirname(path.resolve(directory)), path.resolve(os.tmpdir()));

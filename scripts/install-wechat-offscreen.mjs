@@ -5,7 +5,18 @@ export async function installWechatOffscreen(directory){
   const psFile=path.join(directory,'powershell-source.cjs');let ps=await fs.readFile(psFile,'utf8');
   ps=patch(ps,'$fullCandidates = @($candidates | Where-Object { $_.Width', '$fullCandidates = @($candidates | Where-Object { $_.Visible -and $_.Width');
   ps=patch(ps,'    if ($fullCandidates.Count) { $candidates = $fullCandidates }',`    if ($fullCandidates.Count) { $candidates = $fullCandidates }
-    else { $visibleCandidates=@($candidates | Where-Object { $_.Visible -and $_.ClassName -notmatch 'Tray|Shadow|SystemMessage' });if($visibleCandidates.Count){$candidates=$visibleCandidates} }`);
+    else { $visibleCandidates=@($candidates | Where-Object { $_.Visible -and $_.ClassName -notmatch 'Tray|Shadow|SystemMessage' });if($visibleCandidates.Count){$candidates=$visibleCandidates} }
+    if ($platformLabel -eq '微信' -and $fullCandidates.Count -gt 1) {
+        # A second account often has the same title, class and size. Preserve
+        # the deliberately hidden account, or prefer a window actually exposed.
+        $managed = @($fullCandidates | Where-Object { Test-ManagedWeChatOffscreen $_ })
+        if ($managed.Count -eq 1) {
+            $candidates = $managed
+        } else {
+            $exposed = @($fullCandidates | Where-Object { -not [YiJianWin32]::ExposureIssue($_.Handle) })
+            if ($exposed.Count) { $candidates = $exposed }
+        }
+    }`);
   ps=patch(ps,'    $minimumWidth = Get-MinimumWindowWidth $names',`    if ([string]$payload.action -eq 'wechat-window-hide' -and $best[0].Minimized) {
         [void][YiJianWin32]::ShowWindowAsync($best[0].Handle,9);Start-Sleep -Milliseconds 250
         $best=@(Get-WindowInfo $best[0].Handle)

@@ -27,6 +27,21 @@ export function installWorkspace({ root, server, token, openWorkspace, release, 
       ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: signal?AbortSignal.any([signal,AbortSignal.timeout(route==='/local/wechat/contacts/recognize'?8000:40000)]):AbortSignal.timeout(210000) });
   }
   handle('local:workspace-request', async (_event, { route, method = 'GET', body, requestId } = {}) => {
+    if (route === '/local/chats/open-link' && method === 'POST') {
+      let url;
+      try { url = new URL(body?.url); } catch { throw new Error('链接地址无效。'); }
+      if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw new Error('仅支持打开 HTTP 或 HTTPS 链接。');
+      await shell.openExternal(url.href);
+      return { status: true, data: { opened: true } };
+    }
+    if (route === '/local/chats/voice-input' && method === 'POST') {
+      const sender = _event.sender, window = BrowserWindow.fromWebContents(sender);
+      if (process.platform !== 'win32' || !window?.isFocused() || !await sender.executeJavaScript("document.activeElement?.matches('.lc-form textarea') === true")) throw new Error('请先点击聊天输入框。');
+      const bytes = window.getNativeWindowHandle(), hwnd = bytes.length >= 8 ? bytes.readBigUInt64LE() : bytes.readUInt32LE();
+      const { execFile } = await import('node:child_process');
+      await new Promise((resolve,reject) => execFile('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File',path.join(root,'app/resources/app/out/main/voice-typing.ps1'),'-WindowHandle',String(hwnd)],{windowsHide:true,timeout:12000},error=>error?reject(new Error('请保持输入框在前台，或按 Windows + H 开始语音输入。')):resolve()));
+      return { status:true, data:{ requested:true } };
+    }
     if (!['GET', 'POST', 'PUT', 'DELETE'].includes(method)) throw new Error('不支持此操作');
     if(route==='/local/wechat/contacts/cancel'&&method==='POST'){
       if(!validRequestId(body?.request_id))throw Error('读取任务无效。');

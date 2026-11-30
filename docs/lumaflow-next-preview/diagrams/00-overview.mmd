@@ -1,0 +1,25 @@
+flowchart LR
+ root["LumaFlow 新版本<br/>逐页点击地图"]:::entry
+ root --> n0["消息与回复"]:::current
+ n0 --> r0["P0：人工接管、草稿确认、发送结果核对"]:::planned
+ root --> n1["平台设置"]:::current
+ n1 --> r1["P0：数据同步；P2：Chatwoot 桥接"]:::planned
+ root --> n2["Agent"]:::current
+ n2 --> r2["P1：角色分工、工具白名单与发送权限"]:::planned
+ root --> n3["知识库"]:::current
+ n3 --> r3["P1：可追溯引用；P2：客户记忆管理"]:::planned
+ root --> n4["任务"]:::current
+ n4 --> r4["P0：明确身份与发送结果；P1：协作处理队列"]:::planned
+ root --> n5["聊天整理"]:::current
+ n5 --> r5["P0：独立联系人与历史；P2：有来源的客户记忆"]:::planned
+ root --> n6["运行数据"]:::current
+ n6 --> r6["P1：逐次运行追踪与工具调用账本"]:::planned
+ root --> n7["模型与 API"]:::current
+ n7 --> r7["P1：按用途分配模型与调用上限"]:::planned
+ root --> n8["设置与工作工具"]:::current
+ n8 --> r8["P2：备份与恢复；当前不触发软件更新"]:::planned
+ root --> n9["新增页：流程编排"]:::planned
+ n9 --> r9["P1：先固化一条接待 SOP，再开放通用编排"]:::planned
+ classDef entry fill:#286044,color:#fff,stroke:#286044
+ classDef current fill:#fff,color:#20372a,stroke:#90ad9b
+ classDef planned fill:#eaf3ed,color:#20372a,stroke:#527f63,stroke-dasharray:5 4

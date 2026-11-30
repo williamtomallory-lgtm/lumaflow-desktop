@@ -26,6 +26,126 @@ async function withModel(handler, run) {
   try { await run(config); } finally { server.closeAllConnections(); await new Promise((resolve) => server.close(resolve)); }
 }
 
+test('a live reply previews only assistant text before the validated decision completes', async () => {
+  const first = '{"decision":"reply","contents":[{"type":"text","text":"您好';
+  let finish;
+  const waitForPreview = new Promise(resolve => { finish = resolve; });
+  const previews = [];
+  await withModel(async (_, res, input) => {
+    assert.equal(input.stream, true);
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    const send = (delta, finish_reason = null) => res.write('data: ' + JSON.stringify({
+      model: 'stream-model', choices: [{ delta, finish_reason }],
+    }) + '\n\n');
+    send({ reasoning_content: 'private chain', content: first });
+    await waitForPreview;
+    send({ content: '，我帮您看看。"}],"conversation":"合成客户","incoming_summary":"你好"}' });
+    send({}, 'stop');
+    res.end('data: [DONE]\n\n');
+  }, async config => {
+    const result = await handleReply({
+      requestBody: { messages: [{ role: 'user', content: '合成测试' }] },
+      config, signal: AbortSignal.timeout(3000),
+      onPreview: text => { previews.push(text); finish(); },
+    });
+    assert.deepEqual(previews, ['您好', '您好，我帮您看看。']);
+    assert.equal(result.local_decision.contents[0].text, '您好，我帮您看看。');
+    assert.equal(result.local_control.actions_executed, false);
+  });
+});
+
+test('a connection that rejects streaming still returns the ordinary validated reply', async () => {
+  const modes = [];
+  await withModel((_, res, input) => {
+    modes.push(input.stream);
+    res.setHeader('content-type', 'application/json');
+    if (input.stream) { res.statusCode = 400; return res.end('{"error":{"message":"stream not supported"}}'); }
+    res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(reply) } }] }));
+  }, async config => {
+    const result = await handleReply({ requestBody: body, config, onPreview: () => assert.fail('non-streaming response is not replayed') });
+    assert.deepEqual(modes, [true, false]);
+    assert.equal(result.local_decision.decision, 'reply');
+  });
+});
+
+test('a short follow-up keeps its original wording and searches with relevant same-chat context', async () => {
+  let calls = 0;
+  const question = '有黑色的吗？';
+  const earlier = '对方刚问了合成型号 LF-TEST-01。';
+  await withModel((_, res, input) => {
+    calls++;
+    const observation = { decision: 'reply', conversation: reply.conversation, query: question, recent_context: earlier, message_context: { conversation_type: 'private' } };
+    if (calls === 2) {
+      const prompt = JSON.stringify(input.messages);
+      assert.match(prompt, /LF-TEST-01/);
+      assert.match(prompt, /仅有白色/);
+      assert.equal(input.messages.at(-1).content.includes('image_url'), false);
+    }
+    const result = calls === 1 ? observation : { ...reply, incoming_summary: question, contents: [{ type: 'text', text: '这款只有白色。' }] };
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(result) } }] }));
+  }, async config => {
+    const result = await handleReply({ requestBody: body, config, retrieveKnowledge: (query, title) => {
+      assert.equal(query, question + '\n' + earlier);
+      assert.equal(title, reply.conversation);
+      return [{ id: 'color', name: '合成商品', text: '合成型号 LF-TEST-01 仅有白色。' }];
+    } });
+    assert.equal(result.local_decision.incoming_summary, question);
+    assert.equal(result.local_decision.contents[0].text, '这款只有白色。');
+  });
+});
+
+test('a room image and previous customer choices inform a single lighting reply with catalogue provenance', async () => {
+  const question = '[图片]就按这个帮我选一款吊灯';
+  let calls = 0;
+  await withModel((_, res, input) => {
+    calls++;
+    const observation = {
+      decision: 'reply', conversation: reply.conversation, query: question, message_context: { conversation_type: 'private' },
+      lighting_evidence: { reference: 'room', style_hint: '新中式', space_hint: '客厅', customer_words: '客厅配灯，灯罩想要玉石，预算2000元以内。' },
+    };
+    if (calls === 2) {
+      const prompt = JSON.stringify(input.messages);
+      assert.match(prompt, /lighting_preferences/);
+      assert.match(prompt, /目录来源.*LF-123/);
+      assert.doesNotMatch(prompt, /image_url/);
+    }
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(calls === 1 ? observation : {
+      ...reply, contents: [{ type: 'text', text: '这个客厅看起来偏新中式，可以先看看 LF-123 这款吊灯。' }],
+    }) } }] }));
+  }, async config => {
+    const result = await handleReply({ requestBody: body, config,
+      retrieveKnowledge: () => assert.fail('lighting consultation uses the verified catalogue'),
+      recommendLighting: (plan, title) => {
+        assert.equal(title, reply.conversation);
+        assert.deepEqual([plan.mode, plan.style, plan.styleHint, plan.shade, plan.body], ['quick', '', '新中式', '玉石', '']);
+        return [{ id: 84, file_name: '目录来源', source_locator: '目录来源 / 第1条', text: '合成吊灯型号 LF-123' }];
+      },
+    });
+    assert.equal(result.local_decision.incoming_summary, question);
+    assert.equal(result.local_retrieval.sources[0].source, '目录来源 / 第1条');
+    assert.equal(calls, 2);
+  });
+});
+
+test('an opened chat with a different title stops before retrieval or streaming', async () => {
+  let calls=0;
+  await withModel((_, res) => {
+    calls++;
+    const observation={decision:'reply',conversation:'另一个合成客户',query:'请看这个',message_context:{conversation_type:'private'}};
+    res.setHeader('content-type','application/json');
+    res.end(JSON.stringify({choices:[{message:{content:JSON.stringify(observation)}}]}));
+  }, async config => {
+    await assert.rejects(handleReply({
+      requestBody:{...body,local_context:{expected_wechat_title:'目标合成客户'}},
+      config,retrieveKnowledge:()=>assert.fail('must not retrieve from a mismatched chat'),
+      onPreview:()=>assert.fail('must not preview a mismatched reply'),
+    }), error=>error.code==='CONVERSATION_MISMATCH');
+    assert.equal(calls,1);
+  });
+});
+
 test('converts packaged Responses input to chat, preserving both images and local context', async () => {
   await withModel((req, res, input) => {
     assert.equal(req.url, '/v1/chat/completions');
@@ -252,6 +372,9 @@ test('retrieval observes the image once then composes from source text and the o
       assert.equal(query, 'A120是什么材质'); return [{ id: 1, chunk_index: 7, text: 'A120为铝材', source_locator: '规格表 / 第8行' }];
     } });
     assert.equal(calls, 2); assert.equal(result.local_timing.visual_passes, 1); assert.equal(result.local_timing.text_only_composition, true);
+    for (const stage of ['vision_ms', 'observation_save_ms', 'knowledge_lookup_ms', 'model_ms']) {
+      assert.ok(Number.isFinite(result.local_timing[stage]) && result.local_timing[stage] >= 0);
+    }
     assert.equal(result.local_decision.incoming_summary, 'A120是什么材质'); assert.equal(result.local_retrieval.sources[0].source, '规格表 / 第8行');
   });
 });

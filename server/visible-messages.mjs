@@ -47,7 +47,7 @@ function coveredBatchIds(record,messages,ids){
  }
  return [];
 }
-export function ingestVisibleMessages(store,{sourceRecord,messages,snapshotId,pendingIncoming='',observedAt=Date.now()/1000}={}){
+export function ingestVisibleMessages(store,{sourceRecord,messages,snapshotId,pendingIncoming='',observedAt=Date.now()/1000,deferMessageHistory=false}={}){
  const parsed=normalizeVisibleMessages(messages);
  if(!sourceRecord?.conversation_title||!parsed.length||typeof snapshotId!=='string'||!/^[a-f0-9]{64}$/i.test(snapshotId))return {inserted:0,reused:0,incomingIds:[],ids:[]};
  const {state}=store,before={requests:state.requests,snapshots:state.visibleSnapshots};
@@ -108,6 +108,6 @@ export function ingestVisibleMessages(store,{sourceRecord,messages,snapshotId,pe
  state.requests=records;
  state.visibleSnapshots={...(state.visibleSnapshots||{}),[conversationId]:{version:2,snapshotId,signatures,displayTimes:currentTimes,ids,observedAt}};
  const entries=Object.entries(state.visibleSnapshots).sort((a,b)=>b[1].observedAt-a[1].observedAt);state.visibleSnapshots=Object.fromEntries(entries.slice(0,250));
- try{store.save();}catch(error){state.requests=before.requests;state.visibleSnapshots=before.snapshots;throw error;}
+ try{store.save({deferMessageHistory});}catch(error){state.requests=before.requests;state.visibleSnapshots=before.snapshots;throw error;}
  return {inserted,reused,incomingIds,ids,conversationId,observedAt,coveredLegacyParts:incomingLinks.size+links.size};
 }

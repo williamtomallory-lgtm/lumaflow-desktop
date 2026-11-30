@@ -59,6 +59,8 @@
 .lf-reply-skeleton { display:grid; gap:9px; max-width:360px; margin:15px 0 19px 23px; }
 .lf-reply-skeleton i { display:block; width:94%; height:7px; border-radius:4px; background:#dce5df; animation:lf-agent-line 1.8s ease-in-out infinite; }
 .lf-reply-skeleton i:last-child { width:67%; animation-delay:140ms; }
+.lf-live-reply { margin:8px 0 0; padding:10px 14px; border-radius:10px; background:#e8f1eb; color:#233b2d; font-size:14px; line-height:1.65; white-space:pre-wrap; overflow-wrap:anywhere; }
+.lf-live-reply p { margin:0; }
 .lf-agent-steps { display:flex; gap:0; list-style:none; margin:13px 0 0; padding:0; max-width:360px; }
 .lf-agent-steps li { display:flex; align-items:center; flex:1; gap:5px; color:#64736b; font-size:12px; line-height:1.5; white-space:nowrap; }
 .lf-agent-steps li:not(:last-child)::after { content:''; flex:1; height:1px; min-width:6px; margin:0 8px; background:#dce4df; }

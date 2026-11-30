@@ -1,0 +1,74 @@
+[
+  {
+    "slug": "00-overview",
+    "width": 748,
+    "height": 942,
+    "rendered": true
+  },
+  {
+    "slug": "01-messages",
+    "width": 1339,
+    "height": 1014,
+    "rendered": true
+  },
+  {
+    "slug": "02-platform",
+    "width": 1318,
+    "height": 804,
+    "rendered": true
+  },
+  {
+    "slug": "03-agents",
+    "width": 1330,
+    "height": 863,
+    "rendered": true
+  },
+  {
+    "slug": "04-knowledge",
+    "width": 1329,
+    "height": 896,
+    "rendered": true
+  },
+  {
+    "slug": "05-tasks",
+    "width": 1347,
+    "height": 926,
+    "rendered": true
+  },
+  {
+    "slug": "06-organize",
+    "width": 1364,
+    "height": 956,
+    "rendered": true
+  },
+  {
+    "slug": "07-reports",
+    "width": 1303,
+    "height": 677,
+    "rendered": true
+  },
+  {
+    "slug": "08-models",
+    "width": 1347,
+    "height": 755,
+    "rendered": true
+  },
+  {
+    "slug": "09-settings",
+    "width": 1373,
+    "height": 658,
+    "rendered": true
+  },
+  {
+    "slug": "10-flow",
+    "width": 1388,
+    "height": 790,
+    "rendered": true
+  },
+  {
+    "slug": "11-full-sync",
+    "width": 1456,
+    "height": 1274,
+    "rendered": true
+  }
+]

@@ -1,0 +1,34 @@
+flowchart LR
+ root["设置与工作工具<br/>功能点击分支"]:::entry
+ root --> b0["点击管理模型与 API"]:::current
+ b0 --> b0s["模型配置页面"]:::current
+ b0s --> b0a0["继续编辑或测试"]:::current
+ b0a0 --> b0r0["进入模型与 API 的具体分支"]:::current
+ root --> b1["点击检查更新 / 查看发布版本"]:::current
+ b1 --> b1s["更新检查结果或发布页面"]:::current
+ b1s --> b1a0["有更新 / 已最新 / 检查失败"]:::current
+ b1a0 --> b1r0["展示结果；查看发布页不等于已安装"]:::current
+ root --> b2["点击外观设置 / 背景设置"]:::current
+ b2 --> b2s["显示与背景面板"]:::current
+ b2s --> b2a0["修改显示选项"]:::current
+ b2a0 --> b2r0["预览并保存外观偏好"]:::current
+ root --> b3["点击顶部工作工具"]:::current
+ b3 --> b3s["工具菜单"]:::current
+ b3s --> b3a0["运行日志"]:::current
+ b3a0 --> b3r0["打开日志查看器"]:::current
+ b3s --> b3a1["微信识别 / 窗口控制"]:::current
+ b3a1 --> b3r1["查看识别、定位与窗口状态"]:::current
+ b3s --> b3a2["后台运行"]:::current
+ b3a2 --> b3r2["查看或调整后台相关状态"]:::current
+ root --> b4["点击快捷跳转 / 对话记录"]:::current
+ b4 --> b4s["页面搜索或记录入口"]:::current
+ b4s --> b4a0["选择一个结果"]:::current
+ b4a0 --> b4r0["打开对应页面或记录"]:::current
+ root -.-> b5["新增：数据备份与恢复"]:::planned
+ b5 --> b5s["备份范围与恢复预览"]:::planned
+ b5s -.-> b5a0["选择归档 / 配置 → 确认"]:::planned
+ b5a0 --> b5r0["未来加入独立备份；当前尚未实现"]:::planned
+ classDef entry fill:#286044,color:#fff,stroke:#286044,stroke-width:2px
+ classDef current fill:#fff,color:#20372a,stroke:#90ad9b,stroke-width:1.2px
+ classDef planned fill:#eaf3ed,color:#20372a,stroke:#527f63,stroke-dasharray:5 4,stroke-width:1.3px
+ classDef limit fill:#fff5e4,color:#6c4a1d,stroke:#bb975b,stroke-width:1.2px

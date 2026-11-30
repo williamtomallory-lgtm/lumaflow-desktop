@@ -17,6 +17,33 @@ export function createReceptionMessages(ui) {
     const phase = state?.phase, copy = phases[phase];
     const active = Boolean(copy && (phase === 'starting' || state?.isRunning === true) && !state?.pendingReplyAvailable), monitoring = copy?.monitoring === true;
     const [elapsed, setElapsed] = React.useState(0), statusRef = React.useRef(null);
+    const [draft, setDraft] = React.useState(null), followDraft = React.useRef(false);
+    const requestId = active && phase === 'deciding' ? state.generationRequestId : null;
+    const preview = draft && draft.id === requestId ? draft.text : '';
+    React.useEffect(() => {
+      if (!/^yj_[a-f0-9-]{36}$/i.test(requestId || '')) return;
+      let cancelled = false, timer, lastText = '';
+      async function poll() {
+        try {
+          if (document.hidden) return;
+          const result = await request('/local/reception/preview/' + requestId);
+          const text = result?.preview;
+          if (cancelled || typeof text !== 'string' || text === lastText) return;
+          const timeline = statusRef.current?.closest('.timeline');
+          followDraft.current = Boolean(timeline && timeline.scrollHeight - timeline.clientHeight - timeline.scrollTop < 80);
+          lastText = text;
+          setDraft({ id: requestId, text });
+        } catch { /* The final reply can still arrive through the normal timeline. */ }
+        finally { if (!cancelled) timer = setTimeout(poll, document.hidden ? 750 : 120); }
+      }
+      void poll();
+      return () => { cancelled = true; clearTimeout(timer); };
+    }, [requestId]);
+    React.useLayoutEffect(() => {
+      if (!preview || !followDraft.current) return;
+      const timeline = statusRef.current?.closest('.timeline');
+      if (timeline) timeline.scrollTop = timeline.scrollHeight;
+    }, [preview]);
     React.useEffect(() => {
       if (!active) { setElapsed(0); return; }
       setElapsed(0);
@@ -34,37 +61,12 @@ export function createReceptionMessages(ui) {
       h('span', { className: 'lf-agent-mark', 'aria-hidden': true }, h(Glyph, { name: 'plane', size: 20 })),
       h('div', { className: 'lf-agent-generation-body' },
         h('div', { className: 'lf-agent-generation-byline' }, h('strong', null, 'LumaFlow'), h('span', { className: 'lf-agent-elapsed', 'aria-hidden': true }, monitoring ? '持续监听' : elapsed ? '已用 ' + elapsed + ' 秒' : '正在处理')),
-        h('div', { className: 'lf-agent-thinking-line', key: phase }, h('span', { className: 'lf-agent-generation-indicator', 'aria-hidden': true }, h('i')), h('span', null, copy.title)),
-        phase === 'deciding' ? h('div', { className: 'lf-reply-skeleton', 'aria-hidden': true }, h('i'), h('i')) : null,
+        h('div', { className: 'lf-agent-thinking-line', key: phase }, h('span', { className: 'lf-agent-generation-indicator', 'aria-hidden': true }, h('i')), h('span', null, preview ? '正在生成回复草稿' : copy.title)),
+        preview ? h('div', { className: 'lf-live-reply lf-reply-content is-revealing', 'aria-live': 'off' }, h('p', null, preview))
+          : phase === 'deciding' ? h('div', { className: 'lf-reply-skeleton', 'aria-hidden': true }, h('i'), h('i')) : null,
         h('ol', { className: 'lf-agent-steps', 'aria-label': '消息处理进度' }, ['准备', '读取', '思考', '发送'].map((title, index) => h('li', { key: title, 'data-stage': index < copy.index ? 'done' : index === copy.index ? 'current' : 'waiting', 'aria-current': index === copy.index ? 'step' : undefined },
           h('span', { className: 'lf-agent-step-symbol', 'aria-hidden': true }, index < copy.index ? h(Glyph, { name: 'check', size: 12 }) : h('i')),
           h('span', null, title))))));
-  }
-  function useReplyReveal(entry) {
-    const total = (entry.contents || []).reduce((sum, content) => sum + (content.kind === 'text' ? (content.text || '').length : 0), 0);
-    const fresh = React.useRef(!matchMedia('(prefers-reduced-motion: reduce)').matches && document.documentElement.dataset.lfMotion !== 'reduced' && Date.now() - Date.parse(entry.createdAt) < 15000 && ['generating', 'sending', 'awaitingConfirmation'].includes(entry.status));
-    const [visible, setVisible] = React.useState(() => fresh.current ? Math.min(12, total) : total);
-    React.useEffect(() => {
-      const media = matchMedia('(prefers-reduced-motion: reduce)');
-      if (!fresh.current || media.matches || document.documentElement.dataset.lfMotion === 'reduced') { setVisible(total); return; }
-      const started = performance.now(), duration = Math.min(850, Math.max(240, total * 3));
-      let frame;
-      const finish = () => { cancelAnimationFrame(frame); setVisible(total); };
-      const tick = now => {
-        const progress = Math.min(1, (now - started) / duration);
-        setVisible(Math.max(12, Math.ceil(total * progress)));
-        if (progress < 1 && !document.hidden) frame = requestAnimationFrame(tick); else finish();
-      };
-      frame = requestAnimationFrame(tick);
-      media.addEventListener('change', finish);
-      return () => { cancelAnimationFrame(frame); media.removeEventListener('change', finish); };
-    }, [entry.id, total]);
-    let remaining = visible;
-    return { revealing: visible < total, contents: (entry.contents || []).map(content => {
-      if (content.kind !== 'text') return content;
-      const text = (content.text || '').slice(0, Math.max(0, remaining)); remaining -= (content.text || '').length;
-      return { ...content, text };
-    }) };
   }
   function ReceptionTimeline({ entries, renderContents }) {
     const [selecting, setSelecting] = React.useState(false), [selected, setSelected] = React.useState([]);
@@ -108,7 +110,6 @@ export function createReceptionMessages(ui) {
         : h('div', { className: 'lf-thread-empty', role: 'status' }, h('strong', null, '消息已清空'), h('p', null, '托管期间识别到的新来信会显示在这里。')));
   }
   function ReceptionMessageCard({ entry, controls, renderContents }) {
-    const reveal = useReplyReveal(entry);
     if (!controls) return h(ReceptionTimeline, { entries: [entry], renderContents });
     const busy = controls.busy || ['generating', 'sending'].includes(entry.status);
     const selected = part => controls.selected.includes(controls.keyOf(entry, part));
@@ -130,8 +131,8 @@ export function createReceptionMessages(ui) {
         h('div', { className: 'outgoing-stack' },
           h('div', { className: 'outgoing-meta' }, h('time', null, time(entry.createdAt)), h('span', { className: 'reply-delivery-label' }, labels[entry.status] || '待处理'), selection('reply'), menu('reply')),
           h('div', { className: 'outgoing-bubble' }, !entry.hiddenIncoming && ReplyReference ? h(ReplyReference, { entry }) : null,
-            h('div', { className: 'lf-reply-content' + (reveal.revealing ? ' is-revealing' : ''), 'aria-busy': reveal.revealing },
-              renderContents ? renderContents(reveal.contents) : reveal.contents.map((content, index) => h('p', { key: index }, content.kind === 'text' ? content.text : content.fileName || '附件'))),
+            h('div', { className: 'lf-reply-content' },
+              renderContents ? renderContents(entry.contents) : entry.contents.map((content, index) => h('p', { key: index }, content.kind === 'text' ? content.text : content.fileName || '附件'))),
             entry.statusReason ? h('p', { className: 'lf-draft-reason', role: 'note' }, entry.statusReason) : entry.status === 'discarded' ? h('p', { className: 'lf-draft-reason' }, '这条旧草稿未发送。') : null))) : null);
   }
   return { ReceptionTimeline, ReceptionMessageCard, AgentGenerationStatus };

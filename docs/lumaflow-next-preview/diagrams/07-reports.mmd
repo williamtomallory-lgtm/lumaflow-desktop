@@ -1,0 +1,32 @@
+flowchart LR
+ root["运行数据<br/>功能点击分支"]:::entry
+ root --> b0["点击刷新"]:::current
+ b0 --> b0s["读取当前运行统计"]:::current
+ b0s --> b0a0["成功"]:::current
+ b0a0 --> b0r0["更新接待、生成、发送与失败数据"]:::current
+ b0s --> b0a1["读取失败"]:::current
+ b0a1 --> b0r1["显示错误与可重试状态"]:::current
+ root --> b1["点击导出运行数据"]:::current
+ b1 --> b1s["本机保存对话框"]:::current
+ b1s --> b1a0["确认保存"]:::current
+ b1a0 --> b1r0["保存当前统计文件并反馈结果"]:::current
+ b1s --> b1a1["取消 / 保存失败"]:::current
+ b1a1 --> b1r1["返回或提示原因"]:::current
+ root --> b2["查看模型与发送统计"]:::current
+ b2 --> b2s["当前已有统计区"]:::current
+ b2s --> b2a0["按展示项核对"]:::current
+ b2a0 --> b2r0["生成次数与发送结果分别显示"]:::current
+ root -.-> b3["新增：历史同步统计"]:::planned
+ b3 --> b3s["账号 / 读取范围 / 导入结果"]:::planned
+ b3s -.-> b3a0["查看本次与累计数量"]:::planned
+ b3a0 --> b3r0["单列联系人、会话、历史消息；不计入新接待"]:::planned
+ root -.-> b4["新增：点击一次运行"]:::planned
+ b4 --> b4s["步骤、用量、工具与结果详情"]:::planned
+ b4s -.-> b4a0["查看调用记录"]:::planned
+ b4a0 --> b4r0["关联草稿、人工确认和发送记录"]:::planned
+ b4s -.-> b4a1["异常 → 查看对应任务"]:::planned
+ b4a1 --> b4r1["跳到人工核对入口"]:::planned
+ classDef entry fill:#286044,color:#fff,stroke:#286044,stroke-width:2px
+ classDef current fill:#fff,color:#20372a,stroke:#90ad9b,stroke-width:1.2px
+ classDef planned fill:#eaf3ed,color:#20372a,stroke:#527f63,stroke-dasharray:5 4,stroke-width:1.3px
+ classDef limit fill:#fff5e4,color:#6c4a1d,stroke:#bb975b,stroke-width:1.2px

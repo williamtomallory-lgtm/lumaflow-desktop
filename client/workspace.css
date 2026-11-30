@@ -6,3 +6,26 @@
 
 .lf-draft-reason{font-size:12px;line-height:1.65;color:#8c5b16;margin:12px 0 0;padding-top:10px;border-top:1px solid #ead9bf;}
 .lf-agent-select>span{color:#64736b;font-size:12px;line-height:1.5;}
+/* Full-history browsing reuses the existing workspace controls and typography. */
+.lf-history-sync,.lf-history-archive{min-width:0}
+.lf-history-controls{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin:20px 0}
+.lf-history-controls>.lf-field{flex:1 1 240px;margin:0}
+.lf-history-coverage{border-block:1px solid #dce4df;padding:16px 0;margin:18px 0}
+.lf-history-coverage p{margin:8px 0}
+.lf-history-browser{display:grid;grid-template-columns:minmax(230px,300px) minmax(0,1fr);gap:24px;margin-top:20px}
+.lf-history-directory,.lf-history-detail{min-width:0}
+.lf-history-archive .lf-moving-tabs{position:relative;isolation:isolate;width:fit-content;max-width:100%}
+.lf-history-archive .lf-moving-tabs>button{position:relative;z-index:1;flex-shrink:0}
+.lf-history-list{max-height:520px;overflow:auto;scrollbar-gutter:stable}
+.lf-history-person{display:flex;flex-direction:column;gap:5px;width:100%;text-align:left;padding:12px;border:0;border-bottom:1px solid #dce4df;background:transparent;color:#24382d;font:inherit;cursor:pointer;overflow-wrap:anywhere}
+.lf-history-person:hover{background:#f0f5f1}
+.lf-history-person.selected{background:#deece2}
+.lf-history-person small,.lf-history-person>span{font-size:12px;color:#53685b}
+.lf-history-person:focus-visible{outline:2px solid #286044;outline-offset:-2px}
+.lf-history-detail h3{margin:0 0 8px}
+.lf-history-messages{max-height:600px;overflow:auto;scrollbar-gutter:stable;padding-inline-end:10px}
+.lf-history-message{padding:14px 0;border-bottom:1px solid #dce4df;overflow-wrap:anywhere}
+.lf-history-message-meta{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;color:#53685b;font-size:12px}
+.lf-history-message p{white-space:pre-wrap;margin:8px 0;font-size:14px;line-height:1.7;color:#24382d}
+.lf-history-pagination{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:16px 0;font-size:13px}
+@media(max-width:850px){.lf-history-browser{grid-template-columns:1fr}.lf-history-list{max-height:280px}.lf-history-messages{max-height:460px}}

@@ -1,0 +1,38 @@
+[
+  {
+    "number": 297,
+    "title": "[Bug] Windows 首次启动解包 harness-engine 因路径超长失败，服务无法启动、浏览器提示无法访问（#294 同症状，已定位根因并验证解法）",
+    "state": "open",
+    "created": "2026-10-28T07:12:20Z",
+    "updated": "2026-10-28T07:12:20Z",
+    "url": "https://github.com/OpenBMB/StaffDeck/issues/297",
+    "is_pr": false
+  },
+  {
+    "number": 302,
+    "title": "[Bug] sops:generate 卡死在 learning 15% 不超时不失败，每个卡住的任务永久占用一个 worker 槽位",
+    "state": "open",
+    "created": "2026-11-03T03:39:48Z",
+    "updated": "2026-11-03T05:41:48Z",
+    "url": "https://github.com/OpenBMB/StaffDeck/issues/302",
+    "is_pr": false
+  },
+  {
+    "number": 303,
+    "title": "[Bug] Open API 发布的 SOP 在服务重启后从路由中消失（skill_id 前缀重写导致分支状态不一致）",
+    "state": "open",
+    "created": "2026-11-03T03:49:32Z",
+    "updated": "2026-11-03T03:49:32Z",
+    "url": "https://github.com/OpenBMB/StaffDeck/issues/303",
+    "is_pr": false
+  },
+  {
+    "number": 308,
+    "title": "[Bug] SOP 保存不校验节点工具契约：指令要求 result.comments，绑定工具只返回任务级字段",
+    "state": "open",
+    "created": "2026-11-07T05:22:20Z",
+    "updated": "2026-11-07T05:22:20Z",
+    "url": "https://github.com/OpenBMB/StaffDeck/issues/308",
+    "is_pr": false
+  }
+]

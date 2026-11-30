@@ -38,7 +38,10 @@ export function createKnowledgeService({ store, extractDocument }) {
     if (method === 'POST' && operation === 'reindex') {
       const extension = path.extname(document.file_name).slice(1).toLowerCase();
       let text; let extraction = { method: 'UTF-8文本读取', limitations: [] };
-      if (['xlsx', 'docx', 'pdf', 'pptx', 'rtf'].includes(extension)) {
+      if (Object.hasOwn(document, 'image_description')) {
+        text = [document.file_name, document.image_description].filter(Boolean).join('\n');
+        extraction = { method: '图片文件名与人工说明', limitations: [] };
+      } else if (['xlsx', 'docx', 'pdf', 'pptx', 'rtf'].includes(extension)) {
         extraction = await extractDocument(filePath(document), extension); text = extraction.text;
         if (extraction.chunks) extraction.chunks = extraction.chunks.map(chunk => ({ ...chunk, text: chunk.text.replace('原始文件：' + document.storage_name, '原始文件：' + document.file_name) }));
       } else {

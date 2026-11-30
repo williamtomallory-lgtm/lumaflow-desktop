@@ -1,7 +1,7 @@
 'use strict'
 const crypto = require('node:crypto')
 const { collectLocalNavigation } = require('./local-navigation.cjs')
-const titleKey = value => String(value || '').normalize('NFKC').trim().replace(/\s+/gu, '').replace(/\(\d+\)$/u, '')
+const { readWechatHeader, titleKey } = require('./wechat-header.cjs')
 function sidebarHash(frame, region) {
   const image = frame.image, hash = crypto.createHash('sha256')
   const left = Math.max(0, Math.floor(region.x * image.width)), right = Math.min(image.width, Math.ceil((region.x + region.width) * image.width))
@@ -18,77 +18,88 @@ async function selectEligibleUnread(runtime, frame, revision) {
   const previousKey = runtime.baseline?.image && runtime.baseline.image.width === frame.image.width && runtime.baseline.image.height === frame.image.height ? sidebarHash(runtime.baseline, region) : null
   if (unread && !unread.hasGlobalIndicator && !(unread.visibleTargets?.length) && previousKey === key) return null
   if (cached && cached.key === key && now - cached.at < 15000 && !cached.candidates.length) return null
-  if (cached && now - cached.at < 1800) return null
-  let localNavigation = null
-  try { localNavigation = await collectLocalNavigation(frame, region, unread, runtime.driver) } catch {}
-  if (localNavigation) { runtime.ensureActive(revision); localNavigation.frame_hash = key }
-  const result = await runtime.agent.navigationCandidates(frame.png, { visionCrop: region, localNavigation })
-  runtime.ensureActive(revision)
-  const candidates = (result?.candidates || []).filter(row => row.unread === true && typeof row.title === 'string' && row.title.trim() && !/\.\.\.|…/.test(row.title)
-    && (row.chat_type === 'private' || row.chat_type === 'group' && row.mentioned_self === true))
-  runtime.wechatNavigationCache = { key, at: Date.now(), candidates }
-  const target = candidates[0]
+  if (cached?.key === key && now - cached.lastAttemptAt < 1500) return null
+  let entry = cached?.key === key && now - cached.at < 10000 ? cached : null
+  if (!entry) {
+    let localNavigation = null
+    try { localNavigation = await collectLocalNavigation(frame, region, unread, runtime.driver) } catch {}
+    runtime.ensureActive(revision)
+    if (localNavigation) localNavigation.frame_hash = key
+    const started = performance.now()
+    const result = await runtime.agent.navigationCandidates(frame.png, { visionCrop: region, localNavigation })
+    runtime.ensureActive(revision)
+    if (runtime.timing) runtime.timing.navigation_decision_ms = Math.round(performance.now() - started)
+    const candidates = (result?.candidates || []).filter(row => row.unread === true && typeof row.title === 'string' && row.title.trim() && !/\.\.\.|…/.test(row.title)
+      && (row.chat_type === 'private' || row.chat_type === 'group' && row.mentioned_self === true))
+    entry = { key, at: Date.now(), candidates, source: result?.source, frameHash: result?.frame_hash, latencyMs: result?.latency_ms }
+    runtime.wechatNavigationCache = entry
+  }
+  const target = entry.candidates[0]
   if (!target) return null
-  if (result.source === 'local_laya') {
-    const fresh = await runtime.driver.capture()
-    runtime.ensureActive(revision)
-    if (result.frame_hash !== key || fresh.image.width !== frame.image.width || fresh.image.height !== frame.image.height || sidebarHash(fresh,region) !== key) {
-      runtime.wechatNavigationCache=null
-      runtime.publish({errorMessage:'联系人列表已变化，本轮重新识别，未切换会话。'})
-      return null
-    }
-    if (runtime.timing) { runtime.timing.navigation_source = 'local_laya'; runtime.timing.laya_ms = result.latency_ms }
-  }
-  try { await runtime.driver.openWechatTarget(target.title) }
-  catch(error) {
-    // Some WeChat 4.x builds do not expose the search edit through UI Automation.
-    // This fallback never enters text; its row comes from the already-filtered sidebar image.
-    if (!/未能识别微信搜索框|微信搜索框位置或焦点无法核对/.test(String(error?.message)) || typeof runtime.driver.click !== 'function') throw error
-    const localRows=await runtime.driver.recognizeContactRows?.(frame,region)||[]
-    runtime.ensureActive(revision)
-    let rect=localRows.length?localRows.find(row=>titleKey(row.title)===titleKey(target.title))?.rect:target.rect
-    if(!rect)rect=unreadAlignedRect(target.rect,localRows,unread,region)
-    if(!validRect(rect))throw error
-    runtime.ensureActive(revision)
-    const fresh = await runtime.driver.capture()
-    runtime.ensureActive(revision)
-    if (fresh.image.width !== frame.image.width || fresh.image.height !== frame.image.height || sidebarHash(fresh,region) !== key) {
-      runtime.wechatNavigationCache=null
-      runtime.publish({errorMessage:'联系人列表已变化，本轮重新识别，未切换会话。'})
-      return null
-    }
-    await runtime.driver.click(region.x+region.width*(rect.x+rect.width*.5),region.y+region.height*(rect.y+rect.height*.5))
-  }
+  const local = ['local_ocr', 'local_laya'].includes(entry.source)
+  const fresh = await runtime.driver.capture()
   runtime.ensureActive(revision)
-  const selected = await runtime.driver.capture()
-  runtime.ensureActive(revision)
-  const selectedLayout=runtime.visual.layout(selected.image),scale=selected.image.dpiScale||1,headerX=selectedLayout.chat?selectedLayout.chat.x+14*scale/selected.image.width:null
-  const header=selectedLayout.header||(headerX===null?undefined:{x:headerX,y:34*scale/selected.image.height,width:Math.min(750*scale/selected.image.width,1-70*scale/selected.image.width-headerX),height:42*scale/selected.image.height})
-  let title = await runtime.driver.recognizeChatTitle?.(selected, header)
-  runtime.ensureActive(revision)
-  if (!title) {
-    const observed = await runtime.agent.observe(selected.png)
-    runtime.ensureActive(revision)
-    title = observed?.conversation
-  }
-  if (!String(title || '').split(/\r?\n/).some(line => titleKey(line) === titleKey(target.title))) {
-    runtime.publish({ errorMessage: '搜索结果与待接待会话不一致，本轮未回复。' })
+  if ((local && entry.frameHash !== key) || fresh.image.width !== frame.image.width || fresh.image.height !== frame.image.height || sidebarHash(fresh,region) !== key) {
+    runtime.wechatNavigationCache=null
+    runtime.publish({errorMessage:'联系人列表已变化，本轮重新识别，未切换会话。'})
     return null
   }
-  if (!runtime.visual.hasComposer(selected.image)) return null
-  return selected
+  if (local && runtime.timing) { runtime.timing.navigation_source = entry.source; runtime.timing.laya_ms = entry.latencyMs || 0 }
+  entry.lastAttemptAt = Date.now()
+  const keyboardStarted = performance.now()
+  let openedByBadge = false
+  try {
+    // A confirmed unread row already identifies the conversation.
+    if (local && target.chat_type === 'private' && target.rect &&
+        typeof runtime.driver.click === 'function' && typeof runtime.resolvedUnreadState === 'function') {
+      const unread = await runtime.resolvedUnreadState(fresh)
+      runtime.ensureActive(revision)
+      const point = verifiedUnreadPoint(fresh.image, region, target.rect, unread?.visibleTargets || [])
+      if (point) {
+        await runtime.driver.click(point.x, point.y)
+        openedByBadge = true
+      }
+    }
+    if (!openedByBadge) await runtime.driver.openWechatTarget(target.title)
+  }
+  catch(error) {
+    runtime.ensureActive(revision)
+    if (!/未能识别微信搜索框|微信搜索框位置或焦点无法核对/.test(String(error?.message))) throw error
+    runtime.publish({ errorMessage: '微信搜索焦点未通过核对，本轮未切换会话。' })
+    return null
+  } finally {
+    if (runtime.timing) runtime.timing.navigation_keyboard_ms = Math.round(performance.now() - keyboardStarted)
+  }
+  runtime.ensureActive(revision)
+  for (let attempt = 0; attempt < (openedByBadge ? 5 : 2); attempt++) {
+    if (openedByBadge || attempt) await new Promise(resolve => setTimeout(resolve, openedByBadge ? 180 : 75))
+    runtime.ensureActive(revision)
+    const selected = await runtime.driver.capture()
+    runtime.ensureActive(revision)
+    if (!runtime.visual.hasComposer(selected.image)) continue
+    const { title, hadText } = await readWechatHeader(runtime.driver, selected, runtime.visual.layout(selected.image), target.title)
+    runtime.ensureActive(revision)
+    if (title || !hadText) {
+      if (openedByBadge) runtime.diagnostic?.('wechat_unread_switch method=verified_badge opened=true')
+      selected.wechatTargetTitle = target.title
+      return selected
+    }
+  }
+  runtime.publish({ errorMessage: '搜索结果与待接待会话不一致，本轮未回复。' })
+  return null
 }
-function validRect(rect) { return rect && ['x','y','width','height'].every(k=>Number.isFinite(rect[k])) && rect.x>=0 && rect.y>=0 && rect.width>=.1 && rect.height>=.015 && rect.height<=.35 && rect.x+rect.width<=1.001 && rect.y+rect.height<=1.001 }
-function unreadAlignedRect(rect,rows,unread,region) {
-  if(!validRect(rect)||rect.height>.18)return null
-  const heights=rows.map(row=>row.rect?.height).filter(value=>Number.isFinite(value)&&value>.02).sort((a,b)=>a-b)
-  const typical=heights.length?heights[Math.floor(heights.length/2)]:rect.height
-  if(rect.height>typical*1.6)return null
-  const hits=(unread?.visibleTargets||[]).map(dot=>({x:(dot.normalizedX-region.x)/region.width,y:(dot.normalizedY-region.y)/region.height}))
-    .filter(dot=>dot.x>=rect.x&&dot.x<=rect.x+rect.width&&dot.y>=rect.y-.012&&dot.y<=rect.y+rect.height)
-  if(hits.length!==1)return null
-  const y=Math.max(rect.y,hits[0].y-.01),height=Math.min(rect.y+rect.height-y,typical*.7)
-  const aligned={x:rect.x,y,width:rect.width,height}
-  return validRect(aligned)?aligned:null
+
+function verifiedUnreadPoint(image, region, row, badges) {
+  const left = region.x + row.x * region.width
+  const right = left + row.width * region.width
+  const top = region.y + row.y * region.height
+  const bottom = top + row.height * region.height
+  const matches = badges.filter(badge => badge.normalizedX >= left && badge.normalizedX <= right
+    && badge.normalizedY >= top && badge.normalizedY <= bottom)
+  if (matches.length !== 1) return null
+  const scale = image.dpiScale || 1
+  const x = matches[0].normalizedX + 30 * scale / image.width
+  const y = matches[0].normalizedY + 12 * scale / image.height
+  return x < right && y < bottom ? { x, y } : null
 }
-module.exports = { selectEligibleUnread, sidebarHash, titleKey, unreadAlignedRect }
+module.exports = { selectEligibleUnread, sidebarHash, titleKey }

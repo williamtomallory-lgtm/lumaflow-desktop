@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { deduplicateLegacyMessages } from './legacy-message-dedup.mjs';
+import { createInboxService } from './inbox-service.mjs';
 
 const baseSummary = '马鲁斯：好\n马鲁斯：vibe coding不烦躁了，力量训练不无聊了\n马鲁斯：和我想的一模一样';
 const ocrVariant = '马鲁斯：好\n马鲁斯：vibe coding不烦躁了，力量训练不无聊了\n@克莱尔的红薯 的笔记 110人分享\n小红书\n马鲁斯：和我想的一模一样';
@@ -28,6 +29,21 @@ function storeWith(requests, extras = {}) {
   const state = { requests, executions: [], memories: [], ...extras };
   return { state, get saves() { return saves; }, save() { saves += 1; } };
 }
+
+test('replies can schedule cleanup without scanning until an inbox read needs it', () => {
+  const store = storeWith([]);
+  const inbox = createInboxService({ store });
+  store.state.requests.push(record('first', 1000, baseSummary), record('second', 1060, ocrVariant), record('third', 1110, completeVariant));
+  inbox.scheduleCleanup();
+  inbox.scheduleCleanup();
+  assert.equal(store.saves, 0);
+  assert.equal(store.state.requests[0].incoming_summary, baseSummary);
+  const cleanup = inbox.handle({ pathname: '/local/inbox/deduplicate', method: 'GET' });
+  assert.equal(cleanup.removedIncoming, 2);
+  assert.equal(store.saves, 1);
+  inbox.flushCleanup();
+  assert.equal(store.saves, 1);
+});
 
 test('dry-run plans only the legacy OCR replay batch and leaves state untouched', () => {
   const requests = [

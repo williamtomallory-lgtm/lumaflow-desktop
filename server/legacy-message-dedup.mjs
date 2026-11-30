@@ -18,8 +18,8 @@ function contextOf(record) {
   try { return messageContext(record.message_context); } catch { return { conversation_type: 'unknown', sender_names: [], mentioned_names: [] }; }
 }
 
-function senderKey(record) {
-  const names = contextOf(record).sender_names.map(normalize).filter(Boolean);
+function senderKey(context) {
+  const names = context.sender_names.map(normalize).filter(Boolean);
   return [...new Set(names)].sort((a, b) => a.localeCompare(b)).join('\u0001');
 }
 
@@ -52,8 +52,7 @@ function senderPrefixPattern(names) {
   return escaped.length ? new RegExp('^@?(?:' + escaped.join('|') + ')\\s*[：:]\\s*', 'u') : null;
 }
 
-function normalizedLines(record) {
-  const context = contextOf(record);
+function normalizedLines(record, context) {
   const prefix = senderPrefixPattern(context.sender_names.map(normalize));
   return text(record.incoming_summary).split(/\r?\n/gu).map(line => {
     let value = normalize(line);
@@ -62,8 +61,8 @@ function normalizedLines(record) {
   }).filter(Boolean);
 }
 
-function batchSignature(record) {
-  const lines = normalizedLines(record);
+function batchSignature(record, context = contextOf(record)) {
+  const lines = normalizedLines(record, context);
   if (lines.length < MIN_BATCH_LINES) return null;
   // Count the captured batch as stored, including sender labels. Prefixes are
   // removed only for anchor/tail comparison; the 40-character guard protects
@@ -80,7 +79,7 @@ function batchSignature(record) {
   if (anchorKey.length < 16 || lastKey.length < 6) return null;
   const display = displayedTime(record);
   return {
-    sender: senderKey(record),
+    sender: senderKey(context),
     // Inline thumbnail OCR may be attached to this line in one capture and
     // split into separate lines in another. A long exact prefix keeps the
     // stable customer text while excluding that variable tail.
@@ -111,20 +110,10 @@ function outcome(value) {
   return text(value?.result || value?.status || value?.outcome || value?.execution_status).toLocaleLowerCase();
 }
 
-function hasProtectedReply(record, receipts) {
-  if (text(record.draft_text)) return true;
-  const id = requestId(record);
-  return receipts.some(receipt => text(receipt.request_id || receipt.model_request_id || receipt.id) === id && ['sent', 'success', 'reply_sent'].includes(outcome(receipt)));
-}
-
-function eligibleRecord(record, receipts, index) {
-  const context = contextOf(record);
-  const id = requestId(record);
-  if (!id || isObservedOnly(record) || record.error || text(record.decision).toLocaleLowerCase() !== 'no_reply') return false;
-  if (context.conversation_type !== 'group' || hasProtectedReply(record, receipts)) return false;
-  if (record.hiddenIncoming || index === undefined || !Number.isFinite(Number(record.occurred_at)) || Number(record.occurred_at) <= 0) return false;
-  if (record.deleted === true || text(record.incoming_summary).length === 0) return false;
-  return Boolean(batchSignature(record));
+function eligibleRecord(record, protectedReply) {
+  if (!requestId(record) || protectedReply || record.error || text(record.decision).toLocaleLowerCase() !== 'no_reply') return false;
+  if (isObservedOnly(record) || record.hiddenIncoming || record.deleted === true) return false;
+  return Number.isFinite(Number(record.occurred_at)) && Number(record.occurred_at) > 0 && Boolean(text(record.incoming_summary));
 }
 
 function score(record, signature) {
@@ -156,7 +145,9 @@ export function deduplicateLegacyMessages(store, { dryRun = false } = {}) {
   const { state } = store;
   const records = state.requests;
   const conversationIndex = indexConversations(records, state.conversationMergeAliases || {});
-  const receipts = state.executions || [];
+  const sentRequestIds = new Set((state.executions || [])
+    .filter(receipt => ['sent', 'success', 'reply_sent'].includes(outcome(receipt)))
+    .map(receipt => text(receipt.request_id || receipt.model_request_id || receipt.id)));
   const grouped = new Map();
   const protectedTimes = new Map();
   let eligibleCount = 0;
@@ -165,15 +156,17 @@ export function deduplicateLegacyMessages(store, { dryRun = false } = {}) {
     const indexed = conversationIndex.byRecord.get(record);
     const id = indexed?.id;
     const context = contextOf(record);
-    const scope = id && context.conversation_type === 'group'
-      ? JSON.stringify([id, record.platform || '', text(record.account_label), context.conversation_type]) : '';
-    if (scope && hasProtectedReply(record, receipts) && Number.isFinite(Number(record.occurred_at))) {
+    if (!id || context.conversation_type !== 'group') continue;
+    const scope = JSON.stringify([id, record.platform || '', text(record.account_label), context.conversation_type]);
+    const protectedReply = Boolean(text(record.draft_text)) || sentRequestIds.has(requestId(record));
+    if (protectedReply && Number.isFinite(Number(record.occurred_at))) {
       const times = protectedTimes.get(scope) || [];
       times.push(Number(record.occurred_at));
       protectedTimes.set(scope, times);
     }
-    const signature = batchSignature(record);
-    if (!eligibleRecord(record, receipts, indexed) || !id || !signature) continue;
+    if (!eligibleRecord(record, protectedReply)) continue;
+    const signature = batchSignature(record, context);
+    if (!signature) continue;
     eligibleCount += 1;
     // indexConversations is the identity authority. Keep account/platform/type
     // in the bucket too, so an ambiguous future row cannot cross scopes.

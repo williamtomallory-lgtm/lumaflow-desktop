@@ -1,4 +1,5 @@
-import { poolConfiguration, poolStatus } from './model-pool.mjs';
+import { poolConfiguration, poolStatus, recordPoolProbe } from './model-pool.mjs';
+import { existsSync } from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { readFile, writeFile, unlink } from 'node:fs/promises';
@@ -14,11 +15,13 @@ import { createKnowledgeService } from './knowledge-service.mjs';
 import { createTeachingService } from './teaching-service.mjs';
 import { createInboxService } from './inbox-service.mjs';
 import { messageContext } from './message-context.mjs';
+import { createChatLibrary } from './chat-library.mjs';
 import { createLocalChatsService } from './local-chats-service.mjs';
 import release from '../release.mjs';
 import { replyPolicy, validateReplyPolicy } from './reply-policy.mjs';
 import { createRecognitionService } from './wechat-recognition-service.mjs';
 import { createReceptionService } from './reception-service.mjs';
+import { createLightingCatalogSearch } from './lighting-sales.mjs';
 import { createLayaService } from './laya-service.mjs';
 import { layaNavigation } from './laya-navigation.mjs';
 import { finishTaskBatch, normalizeSchedule, scheduleTaskForCreate, taskIsDue } from './task-schedule.mjs';
@@ -109,7 +112,7 @@ function pagination(items, query) {
 async function extractDocument(filePath, extension) {
   let stdout;
   try {
-    ({ stdout } = await executeFile('D:\\Anaconda\\python.exe', [fileURLToPath(new URL('./document-extract.py', import.meta.url)), filePath, '--format', extension], {
+    ({ stdout } = await executeFile(existsSync(path.join(rootDirectory,'runtime/laya-python/python.exe')) ? path.join(rootDirectory,'runtime/laya-python/python.exe') : (process.env.LUMAFLOW_DOCUMENT_PYTHON || (existsSync('D:/Anaconda/python.exe') ? 'D:/Anaconda/python.exe' : 'python')), [fileURLToPath(new URL('./document-extract.py', import.meta.url)), filePath, '--format', extension], {
       encoding: 'utf8', timeout: 45000, maxBuffer: 20 * 1024 * 1024, windowsHide: true,
       env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' },
     }));
@@ -127,17 +130,17 @@ export function createLocalServer({ dataDirectory = path.join(rootDirectory, 'da
   const laya = layaService || createLayaService();
   const knowledgeService = createKnowledgeService({ store, extractDocument });
   const recognitionService = createRecognitionService({store,capture:recognitionCapture,recognize:recognitionRecognize});
-  const receptionService = createReceptionService({store,generate:previewHandler});
+  const findLighting = createLightingCatalogSearch(store.state);
+  const receptionService = createReceptionService({store,generate:previewHandler,findLighting});
   const inboxService = createInboxService({ store });
-  const localChatsService = createLocalChatsService({ store, generate: async (messages, signal) => {
-    const { generateText } = await import('./model-adapter.mjs');
-    return generateText({ config: state.config, signal, system: '你是 LumaFlow 的对话助手。依据用户提供的信息准确回答。此对话独立于微信接待，不执行外部操作，不声称已发送消息或修改外部系统。', prompt: messages.map(message => (message.role === 'user' ? '用户' : '助手') + '：' + message.text).join('\n\n') });
-  } });
+  const chatLibrary = createChatLibrary({ store, extractDocument });
+  const localChatsService = createLocalChatsService({ store, generate: chatLibrary.generate, references: chatLibrary.references });
   let teachingServicePromise;
   const getTeachingService = () => teachingServicePromise ||= createTeachingService({ dataDirectory: store.dataDirectory,
     agentExists: id => state.agents.some(agent => agent.id === id),
     analyzeFrames: async args => (await import('./model-adapter.mjs')).analyzeProcedureFrames({ ...args, config: state.config }) });
   let probeRunning = false;
+  const replyPreviews = new Map();
   let archiveService;
   const getArchiveService = async () => {
     if (!archiveService) {
@@ -182,10 +185,15 @@ export function createLocalServer({ dataDirectory = path.join(rootDirectory, 'da
       if (!body.questions || typeof body.questions !== 'object' || Array.isArray(body.questions) || Object.keys(body.questions).length > 8) throw fail('请提供1至8个判断问题。');
       return ok(await laya.decide(body.state, body.questions, { signal: req.localAbortSignal, timeoutMs: 5000 }));
     }
+    if (p.startsWith('/local/wechat/history/')) throw fail('公开版已停用微信历史读取', 404, 'FEATURE_DISABLED');
     if (p.startsWith('/local/wechat/')) return ok(await recognitionService.handle({pathname:p,method,body,signal:req.localAbortSignal}));
+    const previewRoute = /^\/local\/reception\/preview\/(yj_[a-f0-9-]{36})$/i.exec(p);
+    if (method === 'GET' && previewRoute) return ok({ preview: replyPreviews.get(previewRoute[1])?.text ?? null });
     if (p==='/local/reception'||p.startsWith('/local/reception/'))return ok(await receptionService.handle({pathname:p,method,body,signal:req.localAbortSignal}));
     if (p === '/local/inbox' || p.startsWith('/local/inbox/')) return ok(inboxService.handle({ pathname: p, method, query, body }));
-    if (p === '/local/chats' || p.startsWith('/local/chats/')) return ok(await localChatsService.handle({ pathname: p, method, body, signal: req.localAbortSignal }));
+    if (p === '/local/chats/models' && method === 'GET') return ok(chatLibrary.models());
+    if (p === '/local/chats/library' || p.startsWith('/local/chats/library/')) return ok(await chatLibrary.handle({ pathname: p, method, query, body }));
+    if (p === '/local/chats' || p.startsWith('/local/chats/')) return ok(await localChatsService.handle({ pathname: p, method, query, body, signal: req.localAbortSignal }));
     if (p === '/local/knowledge' || p.startsWith('/local/knowledge/') || p === '/local/teaching' || p.startsWith('/local/teaching/')) {
       const service = p.startsWith('/local/teaching') ? await getTeachingService() : knowledgeService;
       const result = await service.handle({ pathname: p, method, query, body, signal: req.localAbortSignal });
@@ -218,8 +226,18 @@ export function createLocalServer({ dataDirectory = path.join(rootDirectory, 'da
       const saved = state.config.providers.find(item => item.id === (body.providerId || state.config.selectedProviderId));
       const provider = body.provider ? validateProvider(body.provider, saved) : saved;
       if (!provider) throw fail('模型连接不存在');
+      if (body.mode === 'vision' && provider.supportsVision === false) throw fail('此连接未配置图片理解能力。');
+      const probeConfig = state.config;
+      const savedConnection = !body.provider;
       probeRunning = true;
-      try { return ok(await checkInference({ provider, mode: body.mode, signal: req.localAbortSignal })); }
+      try {
+        const result = await checkInference({ provider, mode: body.mode, signal: req.localAbortSignal });
+        if (savedConnection) recordPoolProbe(probeConfig, provider.id, body.mode, result.verified);
+        return ok(result);
+      } catch (error) {
+        if (savedConnection && !req.localAbortSignal.aborted) recordPoolProbe(probeConfig, provider.id, body.mode, false);
+        throw error;
+      }
       finally { probeRunning = false; }
     }
     if (method === 'PUT' && p === '/local/config') {
@@ -457,10 +475,10 @@ export function createLocalServer({ dataDirectory = path.join(rootDirectory, 'da
         const explicit=[...(recognition?.chats||[]),...(state.receptionChatTypes||[])],titles=new Set(explicit.map(x=>String(x.title).normalize('NFKC').replace(/\s*\(\d+\)$/u,'').trim()));
         const known=[...state.requests.filter(r=>r.platform==='wechat'&&['private','group'].includes(r.message_context?.conversation_type)&&!titles.has(String(r.conversation_title).normalize('NFKC').replace(/\s*\(\d+\)$/u,'').trim())).map(r=>({title:r.conversation_title,type:r.message_context.conversation_type})),...explicit];
         const local = platform === 'wechat' ? await layaNavigation({ observation: body.local_context.navigation_observation,
-          rule: state.rules.find(r=>r.platform===platform), known, laya, signal: req.localAbortSignal }) : null;
+          rule: state.rules.find(r=>r.platform===platform), known, laya, fallbackToFirst: true, signal: req.localAbortSignal }) : null;
         if (local) return { local_navigation: local };
         if (!provider) throw fail('本地证据不足，请配置视觉模型以核对会话。', 503);
-        return {local_navigation:await extractUnreadCandidates({requestBody:body,rule:state.rules.find(r=>r.platform===platform),known,config:state.config,signal:AbortSignal.any([AbortSignal.timeout(18000),req.localAbortSignal])})};
+        return {local_navigation:await extractUnreadCandidates({requestBody:body,rule:state.rules.find(r=>r.platform===platform),known,config:state.config,signal:AbortSignal.any([AbortSignal.timeout(8500),req.localAbortSignal])})};
       }
       if (!provider) throw fail('请先配置模型API', 503);
       if (body.local_context?.observation_only === true) {
@@ -469,24 +487,34 @@ export function createLocalServer({ dataDirectory = path.join(rootDirectory, 'da
         let sync;
         if(platform==='wechat'&&body.local_context.sync_visible_messages===true&&observation?.visible_messages?.length){
           const {ingestVisibleMessages}=await import('./visible-messages.mjs');
-          sync=ingestVisibleMessages(store,{sourceRecord:{id:randomUUID(),platform,occurred_at:now(),conversation_title:observation.conversation,conversation_external_id:String(query.get('conversation_external_id')||''),account_label:(state.rules.find(rule=>rule.platform===platform)?.self_names||[]).join('、').slice(0,300),message_context:messageContext(observation.message_context)},messages:observation.visible_messages,snapshotId:body.local_context.visible_snapshot_id});
+          sync=ingestVisibleMessages(store,{sourceRecord:{id:randomUUID(),platform,occurred_at:now(),conversation_title:observation.conversation,conversation_external_id:String(query.get('conversation_external_id')||''),account_label:(state.rules.find(rule=>rule.platform===platform)?.self_names||[]).join('、').slice(0,300),message_context:messageContext(observation.message_context)},messages:observation.visible_messages,snapshotId:body.local_context.visible_snapshot_id,deferMessageHistory:true});
         }
-        if(sync)try{inboxService.cleanup();}catch{}
+        if (sync) inboxService.scheduleCleanup();
         return {local_observation:observation,...(sync?{local_visible_sync:sync}:{})};
       }
       const title = String(query.get('conversation_title') || body.conversation_title || '');
       body.local_context = { ...(body.local_context || {}), conversation_title: title, conversation_external_id: String(query.get('conversation_external_id') || body.conversation_external_id || ''), conversation_type: String(query.get('conversation_type') || body.conversation_type || '') };
+      const snapshotId = body.local_context.visible_snapshot_id;
+      if (platform === 'wechat' && body.local_context.sync_visible_messages === true && typeof snapshotId === 'string'
+        && Object.values(state.visibleSnapshots || {}).some(snapshot => snapshot?.snapshotId === snapshotId)) {
+        body.local_context.sync_visible_messages = false;
+      }
       // Select evidence from the observed question inside the adapter; never search base64 or fill misses with arbitrary documents.
       const knowledge = [];
       const started = Date.now(); const record = { id: randomUUID(), platform, occurred_at: now(), decision: '', latency_ms: 0 };
+      const previewId = String(req.headers['x-yijian-client-request-id'] || '');
+      const preview = platform === 'wechat' && /^yj_[a-f0-9-]{36}$/i.test(previewId) ? { text: '' } : null;
+      if (preview) replyPreviews.set(previewId, preview);
       try {
         const result = await handler({ requestBody: body, platform, agent: { ...agent, reply_policy: replyPolicy({ ...agent.reply_policy, company_name: agent.reply_policy?.company_name || state.profile.company_name }), operation_instructions: (await getTeachingService()).instructions(agent.id) }, rule: {...state.rules.find(r => r.platform === platform),...(platform==='wechat'?{known_chat_types:state.receptionChatTypes||[]}: {})}, knowledge,
           retrieveKnowledge: (query, conversation) => store.searchKnowledge(agent.id, query, 4, { customerContext: conversation }),
+          recommendLighting: (plan, conversation) => findLighting(agent.id, plan, conversation),
+          onPreview: preview ? text => { preview.text = text; } : undefined,
           onObservation: async observation => {
             if(platform!=='wechat'||body.local_context?.sync_visible_messages!==true)return;
             const {ingestVisibleMessages}=await import('./visible-messages.mjs');
             const sourceRecord={...record,conversation_title:observation.conversation,conversation_external_id:body.local_context.conversation_external_id||'',account_label:(state.rules.find(rule=>rule.platform===platform)?.self_names||[]).join('、').slice(0,300),message_context:messageContext(observation.message_context)};
-            const sync=ingestVisibleMessages(store,{sourceRecord,messages:observation.visible_messages,snapshotId:body.local_context.visible_snapshot_id,pendingIncoming:observation.observed_incoming||observation.query||''});
+            const sync=ingestVisibleMessages(store,{sourceRecord,messages:observation.visible_messages,snapshotId:body.local_context.visible_snapshot_id,pendingIncoming:observation.observed_incoming||observation.query||'',deferMessageHistory:true});
             if(sync.incomingIds.length)record.visible_incoming_ids=sync.incomingIds;
             if(sync.ids.length)record.history_order_at=sync.observedAt+(sync.ids.length+1)/1000;
             record.visible_sync={inserted:sync.inserted,reused:sync.reused};
@@ -503,10 +531,14 @@ export function createLocalServer({ dataDirectory = path.join(rootDirectory, 'da
         record.timing = result.local_timing || {};
         record.grounding = result.local_grounding || {};
         record.draft_text = (result.local_decision?.contents || []).filter(item => item.type === 'text').map(item => item.text).join('\n').slice(0, 8000);
-        state.requests.push(record); store.save(); try{inboxService.cleanup();}catch{} return result;
-      } catch (error) { record.error = String(error.message || '模型请求失败').slice(0, 2000); record.error_code = error.code || ''; record.status_code = error.statusCode || 502; record.latency_ms = Date.now() - started; state.requests.push(record); store.save(); throw error; }
+        state.requests.push(record);
+        store.save({ deferMessageHistory: true });
+        inboxService.scheduleCleanup();
+        return result;
+      } catch (error) { record.error = String(error.message || '模型请求失败').slice(0, 2000); record.error_code = error.code || ''; record.status_code = error.statusCode || 502; record.latency_ms = Date.now() - started; state.requests.push(record); store.save({ deferMessageHistory: true }); throw error; }
+      finally { if (preview && replyPreviews.get(previewId) === preview) replyPreviews.delete(previewId); }
     }
-    if (endpoint === 'reply/execution-result' && method === 'POST') { state.executions.push({ ...body, recorded_at: now(), local_record_id: randomUUID() }); store.save(); return ok({}, '本地执行回执已记录'); }
+    if (endpoint === 'reply/execution-result' && method === 'POST') { state.executions.push({ ...body, recorded_at: now(), local_record_id: randomUUID() }); store.save({ deferMessageHistory: true }); return ok({}, '本地执行回执已记录'); }
     if (endpoint === 'reports' && method === 'GET') return ok({ report: store.report() });
     if (endpoint.startsWith('debug/') && method === 'POST') { state.debugEvents.push({ event: endpoint, occurred_at: now(), bytes: Number(req.headers['content-length'] || 0) }); state.debugEvents = state.debugEvents.slice(-200); store.save(); return ok({}, '仅记录本地诊断事件元数据，未上传截图'); }
     if (endpoint === 'commercial' && method === 'GET') return ok({ commercial: { balance: 0, recharge_balance: 0, gift_balance: 0, remaining_points: 0, purchased_points: 0, bonus_points: 0, membership_status: 'inactive', membership_expire_at: 0, membership_expire_at_text: '独立本地版不使用官方套餐', membership_is_long_term: false, plan_name: '本机/自有API', recharge_amounts: [], ledger: [], ledger_total: 0, ledger_page: 1, ledger_page_size: 20, ledger_page_count: 0 } });
@@ -544,7 +576,11 @@ export function createLocalServer({ dataDirectory = path.join(rootDirectory, 'da
   server.once('listening', () => {
     if (path.resolve(dataDirectory) === path.join(rootDirectory, 'data') && laya.status().installed) void laya.start().catch(() => {});
   });
-  server.once('close', () => laya.stop());
+  server.once('close', () => {
+    inboxService.flushCleanup();
+    store.flushMessageHistory();
+    laya.stop();
+  });
   return { server, store, laya, listen: () => new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, HOST, () => { server.off('error', reject); resolve(server); }); }) };
 }
 

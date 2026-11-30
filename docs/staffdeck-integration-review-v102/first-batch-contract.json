@@ -1,0 +1,281 @@
+{
+  "status": "proposal_only_not_implemented",
+  "baseline": "LumaFlow v1.0.2 / 56d577442f7548fa36bd9522d789d6e023f311ef",
+  "purpose": "现有微信接待链路中的动作账本、发送仲裁和会话人工接管；不部署第二套Agent后端。",
+  "first_batch_actions": [
+    "existing_text_reply",
+    "existing_authorized_attachment",
+    "existing_scheduled_single_item"
+  ],
+  "excluded": [
+    "arbitrary_shell",
+    "arbitrary_desktop_coordinates",
+    "automatic_payment",
+    "multi_agent_bidding",
+    "full_wechat_history_ingestion",
+    "remote_delivery_claim_without_receipt"
+  ],
+  "action_identity": {
+    "required": [
+      "platform",
+      "account_scope_id",
+      "agent_id",
+      "verified_conversation_scope",
+      "durable_incoming_observation_id",
+      "reply_slot_id"
+    ],
+    "logical_action_id": "在第一次建立明确业务动作时分配并持久化；网络重试/重启/重复审批沿用，不因重试重建。",
+    "revision_binding": [
+      "draft_sha256",
+      "attachment_sha256s",
+      "incoming_revision",
+      "conversation_epoch",
+      "policy_version",
+      "agent_version"
+    ],
+    "not_identity": [
+      "conversation_title_only",
+      "text_hash_only",
+      "screenshot_hash_only",
+      "list_index",
+      "retry_random_uuid"
+    ],
+    "ambiguity_fallback": "只生成草稿，操作者在微信中核对收件人与内容后手动处理。无法可靠确认账号/会话时，不授予自动发送许可。",
+    "unknown_lock": "未知动作阻断相应作用域的新自动动作；作用域不能可靠定位时扩大暂停范围，禁止换ID绕过。"
+  },
+  "states": {
+    "draft": {
+      "meaning": "仅生成内容，无发送许可",
+      "next": [
+        "awaiting_approval",
+        "authorized",
+        "cancelled"
+      ]
+    },
+    "awaiting_approval": {
+      "meaning": "等待绑定当前内容与作用域的人工审批",
+      "next": [
+        "authorized",
+        "cancelled"
+      ]
+    },
+    "authorized": {
+      "meaning": "经服务器规则或人工授权，尚未开始副作用",
+      "next": [
+        "sending",
+        "definitely_not_sent",
+        "cancelled"
+      ]
+    },
+    "sending": {
+      "meaning": "发送意图已持久提交；原生执行器可能已经触发副作用",
+      "next": [
+        "local_reported_sent",
+        "definitely_not_sent",
+        "outcome_unknown"
+      ]
+    },
+    "local_reported_sent": {
+      "meaning": "原生执行器报告动作完成；不等于远端送达",
+      "next": []
+    },
+    "definitely_not_sent": {
+      "meaning": "有明确证据表明发送尚未触发，需重验授权后才允许原动作再次尝试",
+      "next": [
+        "awaiting_approval",
+        "authorized",
+        "cancelled"
+      ]
+    },
+    "outcome_unknown": {
+      "meaning": "可能已经发送；禁止自动重试与重新创建同一业务动作",
+      "next": [
+        "local_reported_sent",
+        "definitely_not_sent"
+      ],
+      "requires_manual_reconciliation": true,
+      "cancel_rule": "可以取消后续尝试，但取消本身不能清除结果未知事实或授权同一动作重发。"
+    },
+    "cancelled": {
+      "meaning": "停止后续尝试，不代表已触发的消息被撤回",
+      "next": []
+    }
+  },
+  "delivery_evidence": {
+    "confirmation_states": [
+      "unknown",
+      "confirmed_by_trusted_channel_receipt"
+    ],
+    "local_only": [
+      "executor_result",
+      "visible_chat_bubble",
+      "no_visible_red_error",
+      "operator_checked_screen"
+    ],
+    "rule": "本地UI证据单独记录；桌面微信缺可信远端回执时保持unknown。"
+  },
+  "authorization": {
+    "assisted": "全局assisted模式要求人工审批；会话恢复不可覆盖它。",
+    "agent": "按既有接待与动作规则由服务端授权已允许的低风险动作；不是模型自行签发许可。",
+    "invalidation": [
+      "content_edit",
+      "attachment_change",
+      "new_incoming",
+      "account_or_conversation_change",
+      "agent_or_policy_change",
+      "takeover",
+      "cancel"
+    ],
+    "permission_recheck": "冻结配置用于解释本次运行；调用时的撤权与接管状态必须再次验证。"
+  },
+  "sender_boundary": {
+    "owner": "真正执行粘贴/发送提交的原生进程，配合本地服务中的持久状态",
+    "requirements": [
+      "one_active_sender",
+      "monotonic_fencing_generation",
+      "durable_send_intent_before_side_effect",
+      "final_existing_draft_guard",
+      "takeover_and_send_share_serialized_gate",
+      "every_native_send_entry_covered_or_disabled"
+    ],
+    "takeover_linearization": "接管与发送提交经过同一发送仲裁边界；若接管先被接受，旧代际不可提交；若提交先发生，接管显示在途或待核对，不能承诺撤回。",
+    "lease_warning": "超时或租约到期不证明旧进程停止。旧进程恢复后必须被栅栏拒绝；原生执行通道无法实施栅栏时停止自动上线。",
+    "limits": "桌面UI没有服务端幂等事务；本地状态与微信副作用无法原子提交，不宣称exactly-once。"
+  },
+  "storage": {
+    "decision": "待实施时验证SQLite或具备单写者/互斥、持久提交、校验与恢复的专用写前日志。",
+    "not_sufficient": [
+      "bounded_runtime_events_jsonl",
+      "ordinary_atomic_rename_alone",
+      "memory_only_map"
+    ],
+    "migration": "新增专用账本且备份旧数据；不默认搬迁知识库或全部JSON状态；升级后默认停托管核查。"
+  },
+  "proposed_endpoints": [
+    {
+      "method": "POST",
+      "path": "/local/actions/prepare",
+      "input": [
+        "logical_action_identity",
+        "revision_binding",
+        "content",
+        "source_refs"
+      ],
+      "output": [
+        "action_id",
+        "revision",
+        "status"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/local/actions/{id}/approve",
+      "input": [
+        "expected_revision",
+        "actor",
+        "content_hash"
+      ],
+      "output": [
+        "approval_id",
+        "authorization_generation",
+        "status"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/local/actions/{id}/begin",
+      "input": [
+        "expected_revision",
+        "sender_id",
+        "fencing_generation"
+      ],
+      "output": [
+        "attempt_id",
+        "committed_send_intent",
+        "permit"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/local/actions/{id}/result",
+      "input": [
+        "attempt_id",
+        "executor_evidence",
+        "trigger_boundary_reached"
+      ],
+      "output": [
+        "status",
+        "delivery_confirmation"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/local/actions/{id}/resolve",
+      "input": [
+        "expected_revision",
+        "operator",
+        "decision",
+        "evidence",
+        "reason"
+      ],
+      "output": [
+        "status",
+        "new_revision"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/local/conversations/{id}/takeover",
+      "input": [
+        "expected_epoch",
+        "reason"
+      ],
+      "output": [
+        "new_epoch",
+        "sender_gate_status",
+        "in_flight_actions"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/local/conversations/{id}/resume",
+      "input": [
+        "expected_epoch",
+        "operator",
+        "resolution"
+      ],
+      "output": [
+        "new_epoch",
+        "effective_mode"
+      ]
+    }
+  ],
+  "integration_files_existing": [
+    "server/app-server.mjs",
+    "server/model-adapter.mjs",
+    "server/reception-service.mjs",
+    "server/inbox-service.mjs",
+    "client/native-wechat/draft-guard.cjs",
+    "scripts/build-local.mjs",
+    "scripts/install-wechat-delivery.mjs",
+    "scripts/install-task-composer.mjs"
+  ],
+  "implementation_files_proposed": [
+    "server/action-ledger.mjs",
+    "server/conversation-control.mjs",
+    "client/native-wechat/action-gate.cjs",
+    "scripts/install-action-gate.mjs"
+  ],
+  "acceptance": [
+    "repeat_request_no_second_effect",
+    "same_name_and_account_switch_fail_closed",
+    "approval_invalidated_by_edit_and_new_message",
+    "crash_at_every_boundary_reconciles",
+    "two_sender_and_stale_generation_blocked",
+    "takeover_race_has_defined_order",
+    "unknown_not_automatically_retried",
+    "local_status_not_mislabelled_delivered",
+    "existing_rules_and_draft_guard_regression"
+  ],
+  "release_gate": "先假发送器与故障注入验证；真实发送入口、身份契约、持久化或仲裁不明时停止自动发送接入。受控实机验收另行安排。"
+}

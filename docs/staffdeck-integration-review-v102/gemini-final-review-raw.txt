@@ -1,0 +1,115 @@
+前置纠偏声明（基于新增源码证据的基线修正）
+撤回“气泡上屏即远端送达”的错误推断：上一轮将“观察到聊天气泡上屏且无红色感叹号”定义为 remote_delivery_verified 不成立，予以明确撤回。在桌面微信自动化下，这最多只能标注为本地 UI 回显已观察（local_ui_echo_observed: true），不能证明微信远端服务器已入库或客户已收到。除非未来接入具备可信服务端回执的通道，delivery_confirmed 字段必须始终保持为 "unknown"。同时，15 秒仅为本地观测超时策略，绝不是“未发送”的证据；在超时或结果未知（outcome_unknown）期间，严禁解除发送者栅栏（Sender Fence），也严禁自动新建动作绕过 outcome_unknown。
+修正低证据处理现状：LumaFlow server/answer-grounding.mjs 已实现 groundReply（按句检查商业词与数值，移除无检索证据支持的子句；若删后仅剩寒暄则替换为“我们先核实一下这个信息，再和您确认。”），且已在 model-adapter.mjs:439-455 实际调用并记录 removed_clauses。这虽是轻量后置防线而非完整语义证明，但不能说现有系统无低证据处理，更不能要求无 source_locator 的日常普通寒暄全部转人工。
+修正 Python 与运行时体积事实：docs/v1-release.md 明确 LumaFlow 现已自带独立 Python 环境、Laya 模型与依赖（Laya 约 678MB，GPU 运行环境约 4.92GB）。拒绝直接并入 StaffDeck 后端的真实工程原因，是避免维护第二套后端框架、第二套数据库、异构身份权限体系、双进程守护与发布生命周期，而非“首次引入 Python”。
+修正生产发送调用链与构建锚点事实：scripts/build-local.mjs 从 verification/native-bridge-source 生成原生桥接，并顺序执行 scripts/install-wechat-delivery.mjs 等安装补丁，将 draft-guard 注入 runtime-engine.cjs。任何账本、审批或接管拦截若只停留在 Node 顶层 API，而不打入 runtime-engine.cjs 的真实发送调用链并通过 build-local.mjs 锚点校验，均不算完成生产接入。
+修正日志持久化与入站去重边界：server/runtime-journal.mjs 是内存保留 300 条、定期重写的有界展示日志，JSON 原子 rename 仅防半截文件，不具备并发事务、强制 fsync 或跨进程互斥，不能直接充当动作账本。同时，client/native-wechat/observation-guard.cjs 与 docs/group-repeat-fix-20261106.md 已对单次窗口访问内的相同已读画面去重，但画面哈希/截断标题不是上游消息 ID，滚动、重启、同名客户、相同文本重复发送仍有歧义。
+修正检索与许可证表述：不预设“关键词/型号加权一定优于向量检索”，需先做基准评测再决定索引演进；对 StaffDeck 的 AGPL-3.0 协议不做简单“传染或 API 免责”的法律定性，其合规义务取决于实际复制、修改、分发及网络服务形态。
+A. 能力取舍清单：接入、保留与暂缓
+一、 最值得接入/增强的 4 项能力
+织入 runtime-engine.cjs 的持久化动作账本与单发送者栅栏（优先级：P0）
+借鉴来源：StaffDeck capabilities/ledger.py#L105-L145（find_prior 与 OutcomeUnknown 阻断）及 service_outbox.py#L706-L732（超时置 remote_state_unknown 拒绝重放）。
+真实收益：填补 runtime-journal.mjs 无法做事务账本的空白，在崩溃、焦点跳变或超时后彻底锁死自动重发。
+会话级人工接管状态机并与 groundReply 联动（优先级：P0）
+借鉴来源：StaffDeck handoff/core.py#L3-L49 的持久化状态转移与新 turn 恢复机制。
+真实收益：弥补 LumaFlow 仅有全局 assisted/agent 模式和 handoff_conditions 提示词的不足；当 groundReply 剥离无证据商业子句时，精准冻结当前单会话等待人工审核，不影响其他正常会话。
+已审阅示教转固定版本受限 SOP 与节点级窄授权（优先级：P1）
+借鉴来源：StaffDeck composition/compiler.py#L74-L113（CompositionSnapshot 与 grants_for 节点级授权）。
+真实收益：将现有 reviewed_reference_only 的示教（最多 4 课/16 步）转化为带持久化检查点的多轮受控流程，并将收款码/规格书权限收敛到具体 SOP 节点。
+全链路 run → step → approval → action 审计关联与检索基准评测集（优先级：P1）
+真实收益：打通现有 requests/executions/debugEvents、removed_clauses 与动作账本 ID，支撑天昭产品知识库的量化检索回归测试。
+二、 已具备且应保留的 6 项核心能力
+模型池、供应商并发队列与 local_control（generated_only=true）草稿隔离机制。
+多格式文档分块、source_locator 行列级定位及 server/answer-grounding.mjs (groundReply) 后置过滤。
+client/native-wechat/observation-guard.cjs 入站画面去重与 draft-guard.cjs 发送前窗口/标题/末条消息复核。
+inbox-identity 保守展示聚合索引及黑白名单、接待时段、群聊 @本人 过滤。
+记忆 process 模块（保留最近 12 条决策日志、user_edited 标记，严格区分未确认草稿与本地已报发送）。
+定时任务调度器（单次/每天/工作日/每周、本地时区/DST、重启遇 running 改 paused 防洪机制）。
+三、 明确暂缓或不接入的能力
+不接入：StaffDeck 独立后端与双数据库、iLink 渠道替代桌面微信、多 Agent TeamTask/竞标/共享黑板、Windows 下允许回退 unsandboxed 的命令执行器（command.py#L159-L166）。
+暂缓（P2 以后按评测决定）：通用外部写操作 HTTP/MCP/A2A 工具、向量数据库替换（须先完成现有检索基准测试）。
+B. 最小第一批（P0）核心规约：前置依赖、幂等键、失效与竞态控制
+1. P0 覆盖范围与必须先满足的前置工程依赖
+仅覆盖 3 类出站动作：被动回复发送（send_reply）、受控资产发送（send_asset，含 collection_image）、定时任务单目标发送（send_scheduled_item）。
+前置依赖 1（存储底座）：不复用 server/runtime-journal.mjs 充当账本。在本地服务层引入嵌入式 SQLite（开启 PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;） 作为唯一事务账本存储，利用数据库级唯一索引与行锁保证落盘原子性。
+前置依赖 2（真实发送链路织入）：修改 scripts/install-wechat-delivery.mjs 并在 scripts/build-local.mjs 中增加补丁锚点断言（Anchor Verification）。确保 runtime-engine.cjs 在调用原生微信发送动作前后，强制同步执行账本状态跃迁与发送者栅栏校验；若构建期补丁锚点匹配失败，构建脚本直接报错退出（Fail-Closed）。
+2. 动作幂等键（logical_action_key）与审批失效规则
+幂等键构造规则
+：
+logical_action_key = "${action_kind}:${account_id}:${session_scope_id}:${inbound_turn_id}:${action_seq}"
+重试不变性：对同一逻辑动作的任何重试，必须复用首次生成的 logical_action_key 与 action_id，严禁因重试生成新 ID。
+禁止仅按文本 Hash 合并：幂等键绑定的是 inbound_turn_id（入站轮次）而非回复文本 Hash，防止客户在不同时间两次询问相同问题（如二次询问同一款灯具参数）时被误判为重复动作而吞掉回复。
+审批与授权即时失效（Invalidation）触发条件
+：
+处于 
+pending_approval 或 authorized（尚未进入 sending）的动作，一旦发生以下任一事件，状态立即原子变更为 cancelled（记录 cancel_reason），原授权令牌作废：
+内容修改：操作员或重生成改变了草稿正文或附件（payload_sha256 变化）；
+新来信到达：该会话观测到新入站消息（session_inbound_seq 递增）；
+上下文切换：当前绑定的 Agent、登录微信号（account_id）或目标会话身份发生变更。
+3. 无法获取稳定会话 ID 时的安全降级
+当 inbox-identity 缺少稳定 externalId，或 observation-guard.cjs 发现存在同名客户、截断标题冲突、屏幕滚动导致无法唯一锁定上游会话身份时：
+系统将该次交互标记为 identity_confidence = "ambiguous"；
+强制降级为纯人工辅助态：允许生成参考草稿展示于侧对话，但服务端拒绝签发 authorized 状态，禁止进入 runtime-engine.cjs 自动发送队列，只能由人工在微信窗口核实后手动处理。
+4. Human Takeover 与发送临界区的竞态控制（租约、代际与校验进程）
+针对“已通过 draft-guard.cjs 检查，但尚未触发底层剪贴板/回车发送按键”的毫秒级竞态窗口，若此时操作员触发人工接管（Human Takeover）或新来信插入：
+校验所在进程：单发送者租约（Single-Sender Lease）、代际号（fence_generation）与发送栅栏必须在实际执行 UI 自动化指令的同一进程（即运行 runtime-engine.cjs 的执行进程）内存与本地 SQLite 账本中双重校验，绝不能仅在外部 HTTP 路由层校验。
+两阶段栅栏协议：
+全局仅允许唯一一个 sender_lease_owner 持有微信窗口操作锁。
+进入 draft-guard.cjs 前，执行器读取会话当前 fence_generation（如 gen = 12），将账本更新为 sending 并落盘。
+任何人工点击“接管/暂停”、修改草稿或新消息到达事件，立即在同进程内存及 SQLite 中原子递增 fence_generation（gen = 13）并将会话置为 handoff_state = "pending"。
+在 draft-guard.cjs 校验通过后、调用底层按键发送前的最后一条同步指令，执行进程检查内存原子变量：if (currentFenceGen !== action.fenceGen || sessionHandoffState !== 'normal') → 立即放弃按键，释放窗口锁，并将账本置为 definitely_not_sent（子原因：aborted_by_fence_before_keypress）。
+仍不能保证的客观物理边界
+：
+一旦执行流跨过最后一条同步检查、
+底层 OS 键盘事件（如 Ctrl+V + Enter）已注入 Windows 消息队列，此时若发生掉电、进程被强杀或微信瞬间卡死，任何软件均无法撤回已发出的系统按键，也无法获知微信服务端是否收到。此时只能依靠下述 outcome_unknown 冻结机制防止二次伤害，无法承诺绝对的 exactly-once。
+C. 八态出站状态机、写前持久化与中断恢复规则
+1. 八态定义与网络送达标注规范
+每条出站动作记录包含主状态 status 与独立的远端确认字段 delivery_confirmed（桌面微信通道下恒为 "unknown"）：
+draft：模型已生成草稿并通过 groundReply 初筛，未获发送授权（generated_only=true）。
+pending_approval：因全局 assisted 模式、命中 groundReply 删句兜底、身份模糊或涉及受控资产，等待人工审批。
+authorized：已通过自动规则或人工点击确认，生成绑定当前 fence_generation 与 payload_sha256 的授权记录。
+sending：写前日志（WAL）已 fsync 落盘，已获取单发送者租约，正在执行 draft-guard.cjs 及按键动作。
+local_sent_reported：runtime-engine.cjs 完成发送按键且未报本地异常。可附加记录 local_ui_echo_observed: true/false，但必须标注 delivery_confirmed: "unknown"。
+definitely_not_sent：在触发物理发送按键前被 draft-guard.cjs 拦截或被代际栅栏中止，明确未产生外部副作用。
+outcome_unknown：已进入 sending 阶段但发生超时（如超过 15 秒未返回）、进程崩溃重启残留或按键后窗口异常。
+cancelled：在进入 sending 前因改稿、新来信、会话切换或人工废弃而失效。
+2. 中断恢复与发送栅栏铁律
+先落盘后执行：SQLite 事务将状态写为 sending 失败时，严禁调用 runtime-engine.cjs。
+恢复分流规则：
+definitely_not_sent：确认未发出，若 fence_generation 未变且无新来信，允许在窗口恢复后重新排队。
+sending（重启扫描发现或超过 15 秒超时阈值）→ 立即强制转为 outcome_unknown。
+outcome_unknown 锁定铁律：一旦某会话存在 outcome_unknown 记录，该会话的发送栅栏保持锁定（禁止释放给任何新自动动作），同时会话自动转入 handoff_state = "pending"。严禁后台自动重试，严禁通过生成新 action_id 绕过锁定，必须由人工在界面选择：标记为实际已发（转 local_sent_reported）、确认未发允许重发 或 取消动作。
+D. 会话级接管共存、第二批 SOP 规格与通道边界
+会话级接管与全局 assisted/agent 及 groundReply 共存：
+有效模式计算公式：effective_mode = (global_mode === 'assisted' || session.handoff_state !== 'normal') ? 'manual_hold' : 'auto_agent'。
+与 groundReply 联动：当 model-adapter.mjs:439-455 调用 groundReply 后，若 removed_clauses.length > 0 或输出被替换为兜底句“我们先核实一下这个信息，再和您确认。”，系统不自动发送该兜底句，而是将该草稿置为 pending_approval，并将该会话 handoff_state 从 normal 置为 pending（触发原因：GROUNDING_INSUFFICIENT_EVIDENCE），交由人工核实。若原始回复本就是普通寒暄（无商业词/数值被删，removed_clauses 为空），即便无 source_locator 也正常放行，不转人工。
+恢复机制：人工在侧对话完成修改并发送（或处理完 outcome_unknown）后，会话处于 answered；点击“恢复自动接待”将状态置为 resumed 并回到 normal，推进 fence_generation 开启新 turn。
+第二批（P1）受限 SOP 规格：
+将已审阅示教（最多 4 课/16 步）通过后台配置固化为带 sop_version_hash 的不可变 JSON，仅包含 5 类固定节点：slot_collect（参数收集）、scoped_retrieve（带 source_locator 检索）、grounding_gate（结合 groundReply 与证据阈值判断）、draft_reply（草稿生成）、scoped_asset_or_handoff（节点级 allowed_resource_ids 窄授权或转人工）。
+会话级持久化检查点记录 { sop_id, sop_version_hash, current_node_id, collected_slots, updated_at }。
+通道边界：出站与入站保持 LumaFlow 原生桌面微信自动化，不将 StaffDeck 的 iLink 视为可读取个人微信全量联系人、任意群聊或完整历史的替代方案。
+E. StaffDeck 独立部署与 Chatwoot 接入裁决
+是否推荐现在独立部署 StaffDeck 并通过公开 API 接入？
+裁决：不推荐。LumaFlow 虽已有 Python/Laya 运行时，但额外部署 StaffDeck 意味着引入第二套后端与数据库、双套身份与会话状态同步，且远端 API 无法与本地 runtime-engine.cjs 的毫秒级窗口栅栏同进程闭环。
+反转触发条件：未来业务不再依赖单机桌面个人微信自动化，全面转向企微/飞书/Web 官方 API 渠道，且经法务完成 AGPL-3.0 部署合规评估后，需建设多租户集中编排中心时再行评估。
+是否推荐现在接入 Chatwoot？
+裁决：当前不推荐。LumaFlow 1.0.2 已有主/侧对话、收件箱聚合与手工合并。
+反转触发条件与桥接铁律：仅当团队扩展为多坐席跨机器协同分配工单时，才通过 Chatwoot API Inbox + Webhook 接入。接入时必须严守 4 条边界：① Chatwoot 仅能桥接 LumaFlow 本地桌面端当前已观测到的可见消息，绝不能凭空解锁全量个人微信历史或全量好友列表；② Webhook 双向同步必须校验 external_echo_id 防止消息死循环回环；③ 无稳定 externalId 的同名微信客户严禁自动合并 Contact（防同名混线）；④ 唯一发送执行权必须保留在本地 LumaFlow 栅栏内，严禁 Chatwoot 与本地端双端同时开启自动回复。
+F. 按依赖排序的可验收用例、工期粗估与上线停止条件
+1. 可验收用例序列（按依赖顺序）
+用例 1（构建锚点与链路织入）：运行 scripts/build-local.mjs，验证 scripts/install-wechat-delivery.mjs 成功将账本预检与栅栏注入 runtime-engine.cjs；人为破坏锚点字符串时，构建必须报错终止。
+用例 2（groundReply 联动会话级 Handoff）：输入两轮测试——第一轮客户发送“你好”，无 source_locator 但 removed_clauses 为空，验证正常生成发送；第二轮询问知识库未收录的灯具非标定做价格，groundReply 移除价格子句，验证自动拦截发送并将会话置为 handoff_state = "pending"。
+用例 3（临界区竞态与栅栏中止）：在 draft-guard.cjs 校验通过后、物理按键前的注入断点处，触发人工点击“接管”或模拟新消息到达（fence_generation + 1），验证执行进程立即中止按键，账本落入 definitely_not_sent。
+用例 4（15 秒超时与崩溃重启的 outcome_unknown 死锁保护）：模拟进入 sending 后超 15 秒或强杀进程重启，验证状态转为 outcome_unknown，发送栅栏保持锁定，后续相同或新触发的自动回复全部被阻断，直至人工调用消解接口；且 local_sent_reported 记录的 delivery_confirmed 恒为 "unknown"。
+用例 5（身份模糊降级）：模拟同名客户或截断标题且无稳定 externalId 场景，验证系统拒绝签发 authorized，强制停留在侧对话人工辅助态。
+2. 粗略工期估算（仅作排期参考，非实测数据）
+第一批（P0：SQLite 账本、发送栅栏织入 runtime-engine.cjs、会话级 Handoff、groundReply 联动与身份模糊降级）：粗估 6 ～ 9 人日（单名熟悉 LumaFlow 构建与原生桥接的工程师）。
+第二批（P1：示教转 5 节点受限 SOP、检查点持久化、全链路日志 ID 贯通与检索基准评测）：粗估 8 ～ 12 人日（须在 P0 验收通过后启动）。
+3. 上线前停止条件（Stop-Ship Criteria）
+满足以下任一条即禁止发布上线：
+runtime-engine.cjs 存在任何绕过 SQLite sending 写前落盘或 fence_generation 同步检查即可触发原生微信发送按键的旁路；
+处于 sending 超时或 outcome_unknown 状态时，系统自动释放了该会话的发送栅栏或允许后台自动重试；
+审批通过后修改草稿文本、收到新来信或切换微信号，原 authorized 记录未自动失效；
+将当前研究文档、UI 原型或接口契约当作已生效代码合入生产分支。
+最终唯一明确推荐
+首批（P0）唯一推荐范围：在不引入 StaffDeck 后端与 Chatwoot 的前提下，直接基于 LumaFlow v1.0.2 现有架构，通过 scripts/install-wechat-delivery.mjs 与 scripts/build-local.mjs 将本地 SQLite 八态动作账本、同进程单发送者代际栅栏（Fence Generation）、会话级 Handoff 状态机织入 runtime-engine.cjs 真实发送链，并将现有的 server/answer-grounding.mjs（groundReply 删句事件）与 observation-guard.cjs（身份模糊降级）直接连入会话级 pending 拦截。这一范围零冗余进程开销、不破坏现有模型池与桌面微信自动化闭环，且用最小改动彻底解决了桌面自动接待中最致命的“崩溃/超时盲目重发、临界区抢发、低证据兜底话术直接外发”三大生产风险。

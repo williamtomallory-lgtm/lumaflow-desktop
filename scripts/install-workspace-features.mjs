@@ -12,6 +12,10 @@ export async function installWorkspaceFeatures(root, unpacked) {
   await fs.mkdir(destination, { recursive: true });
   await fs.copyFile(path.join(root, 'release.mjs'), path.join(assets, 'release.mjs'));
   for (const name of ['ui.mjs', 'interaction-core.mjs', 'interactions.mjs', 'background-panel.mjs', 'message-workspace.mjs', 'side-chats.mjs', 'archive-workspace.mjs', 'recording.mjs', 'knowledge-panel.mjs', 'reply-policy-panel.mjs', 'wechat-recognition-panel.mjs','contact-picker.css','reception-console.mjs','reception-console.css','reception-presets.mjs','wechat-window-panel.mjs','runtime-log-panel.mjs','conversation-merge.mjs','teaching-panel.mjs', 'reports-panel.mjs', 'workspace.mjs', 'workspace.css', 'unified-shell.mjs', 'unified.css']) await fs.copyFile(path.join(source, name), path.join(destination, name));
+  for (const name of ['assistant-chat.mjs', 'assistant-chat.css', 'chat-composer.mjs', 'chat-message.mjs']) {
+    await fs.copyFile(path.join(source, name), path.join(destination, name));
+  }
+  await fs.copyFile(path.join(source, 'voice-typing.ps1'), path.join(unpacked, 'out/main/voice-typing.ps1'));
   await fs.copyFile(path.join(source, 'main-workspace.mjs'), path.join(unpacked, 'out/main/lumaflow-workspace.mjs'));
   await fs.copyFile(path.join(source,'wechat-window-controller.mjs'),path.join(unpacked,'out/main/wechat-window-controller.mjs'));
   const mainPath = path.join(unpacked, 'out/main/index.js');

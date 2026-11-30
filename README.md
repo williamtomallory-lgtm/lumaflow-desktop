@@ -1,6 +1,12 @@
-# LumaFlow V1.0.2
+# LumaFlow V1.4.0
+
+公开版已停用微信本地历史数据库读取。聊天整理支持接待记录和用户主动导入的资料。
 
 Windows 桌面工作空间：在同一个窗口管理消息、回复草稿、平台规则、Agent、操作示教、知识库和云端模型 API。
+
+V1.4 增加面向灯饰销售的效果图、风格、灯体和灯罩材质及预算引导，支持选项比较与快速推荐。
+
+V1.1 接入 Our Free Model，增加经文字与视觉验证的 Nemotron 免费备用连接。模型设置支持逐个测试连接，并单独显示限流与故障状态。
 
 V1.0.2 改善定时发送：搜索多选好友与群聊，按每天、工作日或自选星期重复，并显示发送时区与下一次执行时间。见 [V1.0.2 更新说明](docs/release-1.0.2.md)。
 
@@ -54,7 +60,7 @@ PDF、Office 等资料的文字提取需要本机 PowerShell/Windows 相应功�
 
 ## 发布与数据
 
-版本以 `release.mjs` 为准，当前为 **V1.0 / 1.0.0**，标签 `v1.0.0`。设置页可打开此私有仓库的 [Releases](https://github.com/williamtomallory-lgtm/lumaflow-desktop/releases) 手动核对和下载版本；当前不执行自动下载安装。
+版本以 `release.mjs` 为准，当前为 **V1.4 / 1.4.0**，标签 `v1.4.0`。设置页可打开此私有仓库的 [Releases](https://github.com/williamtomallory-lgtm/lumaflow-desktop/releases) 手动核对和下载版本；当前不执行自动下载安装。
 
 `data/`、录屏、会话记录、模型 Key、浏览器会话与本机知识资料不进入源码或运行包；配套数据以 AES-256-GCM 加密包放在独立私有数据仓库，并对应相同版本。恢复密钥另行保存在本机。云端推理会把选定的消息、画面及相关知识发送给对应模型服务商。
 

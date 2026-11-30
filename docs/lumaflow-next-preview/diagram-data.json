@@ -1,0 +1,1122 @@
+[
+  {
+    "slug": "00-overview",
+    "title": "所有页面总览",
+    "summary": "九个现有页面、一个新增流程页；进入任一页可看完整按钮分支。",
+    "prototype": "messages",
+    "source": "基准：用户指定的 LumaFlow V1.0.2；新增内容均单独标记。",
+    "priority": "先补齐消息与同步，再加入流程和记忆。",
+    "mermaid": "flowchart LR\n root[\"LumaFlow 新版本<br/>逐页点击地图\"]:::entry\n root --> n0[\"消息与回复\"]:::current\n n0 --> r0[\"P0：人工接管、草稿确认、发送结果核对\"]:::planned\n root --> n1[\"平台设置\"]:::current\n n1 --> r1[\"P0：数据同步；P2：Chatwoot 桥接\"]:::planned\n root --> n2[\"Agent\"]:::current\n n2 --> r2[\"P1：角色分工、工具白名单与发送权限\"]:::planned\n root --> n3[\"知识库\"]:::current\n n3 --> r3[\"P1：可追溯引用；P2：客户记忆管理\"]:::planned\n root --> n4[\"任务\"]:::current\n n4 --> r4[\"P0：明确身份与发送结果；P1：协作处理队列\"]:::planned\n root --> n5[\"聊天整理\"]:::current\n n5 --> r5[\"P0：独立联系人与历史；P2：有来源的客户记忆\"]:::planned\n root --> n6[\"运行数据\"]:::current\n n6 --> r6[\"P1：逐次运行追踪与工具调用账本\"]:::planned\n root --> n7[\"模型与 API\"]:::current\n n7 --> r7[\"P1：按用途分配模型与调用上限\"]:::planned\n root --> n8[\"设置与工作工具\"]:::current\n n8 --> r8[\"P2：备份与恢复；当前不触发软件更新\"]:::planned\n root --> n9[\"新增页：流程编排\"]:::planned\n n9 --> r9[\"P1：先固化一条接待 SOP，再开放通用编排\"]:::planned\n classDef entry fill:#286044,color:#fff,stroke:#286044\n classDef current fill:#fff,color:#20372a,stroke:#90ad9b\n classDef planned fill:#eaf3ed,color:#20372a,stroke:#527f63,stroke-dasharray:5 4\n",
+    "branches": []
+  },
+  {
+    "slug": "01-messages",
+    "title": "消息与回复",
+    "summary": "选对话、启动接待、编辑回复；新增人工接管与结果核对。",
+    "prototype": "messages",
+    "source": "client/reception-console.mjs、client/message-workspace.mjs、client/side-chats.mjs",
+    "branches": [
+      [
+        "点击主对话 / 搜索对话",
+        "对话列表与当前聊天",
+        [
+          [
+            "选中一项",
+            "查看该对话消息与处理状态",
+            "current"
+          ],
+          [
+            "没有匹配",
+            "显示空结果，修改搜索词",
+            "current"
+          ]
+        ]
+      ],
+      [
+        "点击其他对话 ＋",
+        "新建侧对话",
+        [
+          [
+            "输入内容并提交",
+            "打开独立侧对话，保留主对话",
+            "current"
+          ]
+        ]
+      ],
+      [
+        "点击启动 / 停止",
+        "接待状态与微信可用性检查",
+        [
+          [
+            "条件通过",
+            "开始监听；停止后不再接收新处理",
+            "current"
+          ],
+          [
+            "窗口或模型不可用",
+            "显示原因，保持未启动",
+            "current"
+          ]
+        ]
+      ],
+      [
+        "点击模式下拉",
+        "回复模式选择",
+        [
+          [
+            "选择 Agent 接管等模式",
+            "更新当前回复方式",
+            "current"
+          ]
+        ]
+      ],
+      [
+        "点击消息输入与回复",
+        "编辑框 / 回复预览",
+        [
+          [
+            "确认当前内容",
+            "进入本地发送流程，显示处理结果",
+            "current"
+          ],
+          [
+            "失败或结果不明",
+            "显示异常，进入人工核对",
+            "planned"
+          ]
+        ]
+      ],
+      [
+        "新增：人工接管 / 交回 Agent",
+        "接管确认与当前负责人",
+        [
+          [
+            "确认接管",
+            "暂停 Agent 的发送资格，保留草稿",
+            "planned"
+          ],
+          [
+            "确认交回",
+            "恢复 Agent 处理，重新检查发送条件",
+            "planned"
+          ]
+        ],
+        true
+      ],
+      [
+        "新增：草稿依据 / 处理轨迹",
+        "引用来源与本轮处理详情",
+        [
+          [
+            "查看引用",
+            "打开对应知识或原始片段",
+            "planned"
+          ],
+          [
+            "核对不明结果",
+            "只核对已有记录，不自动重发",
+            "planned"
+          ]
+        ],
+        true
+      ]
+    ],
+    "priority": "P0：人工接管、草稿确认、发送结果核对",
+    "mermaid": "flowchart LR\n root[\"消息与回复<br/>功能点击分支\"]:::entry\n root --> b0[\"点击主对话 / 搜索对话\"]:::current\n b0 --> b0s[\"对话列表与当前聊天\"]:::current\n b0s --> b0a0[\"选中一项\"]:::current\n b0a0 --> b0r0[\"查看该对话消息与处理状态\"]:::current\n b0s --> b0a1[\"没有匹配\"]:::current\n b0a1 --> b0r1[\"显示空结果，修改搜索词\"]:::current\n root --> b1[\"点击其他对话 ＋\"]:::current\n b1 --> b1s[\"新建侧对话\"]:::current\n b1s --> b1a0[\"输入内容并提交\"]:::current\n b1a0 --> b1r0[\"打开独立侧对话，保留主对话\"]:::current\n root --> b2[\"点击启动 / 停止\"]:::current\n b2 --> b2s[\"接待状态与微信可用性检查\"]:::current\n b2s --> b2a0[\"条件通过\"]:::current\n b2a0 --> b2r0[\"开始监听；停止后不再接收新处理\"]:::current\n b2s --> b2a1[\"窗口或模型不可用\"]:::current\n b2a1 --> b2r1[\"显示原因，保持未启动\"]:::current\n root --> b3[\"点击模式下拉\"]:::current\n b3 --> b3s[\"回复模式选择\"]:::current\n b3s --> b3a0[\"选择 Agent 接管等模式\"]:::current\n b3a0 --> b3r0[\"更新当前回复方式\"]:::current\n root --> b4[\"点击消息输入与回复\"]:::current\n b4 --> b4s[\"编辑框 / 回复预览\"]:::current\n b4s --> b4a0[\"确认当前内容\"]:::current\n b4a0 --> b4r0[\"进入本地发送流程，显示处理结果\"]:::current\n b4s -.-> b4a1[\"新增：失败或结果不明\"]:::planned\n b4a1 --> b4r1[\"显示异常，进入人工核对\"]:::planned\n root -.-> b5[\"新增：人工接管 / 交回 Agent\"]:::planned\n b5 --> b5s[\"接管确认与当前负责人\"]:::planned\n b5s -.-> b5a0[\"确认接管\"]:::planned\n b5a0 --> b5r0[\"暂停 Agent 的发送资格，保留草稿\"]:::planned\n b5s -.-> b5a1[\"确认交回\"]:::planned\n b5a1 --> b5r1[\"恢复 Agent 处理，重新检查发送条件\"]:::planned\n root -.-> b6[\"新增：草稿依据 / 处理轨迹\"]:::planned\n b6 --> b6s[\"引用来源与本轮处理详情\"]:::planned\n b6s -.-> b6a0[\"查看引用\"]:::planned\n b6a0 --> b6r0[\"打开对应知识或原始片段\"]:::planned\n b6s -.-> b6a1[\"核对不明结果\"]:::planned\n b6a1 --> b6r1[\"只核对已有记录，不自动重发\"]:::planned\n classDef entry fill:#286044,color:#fff,stroke:#286044,stroke-width:2px\n classDef current fill:#fff,color:#20372a,stroke:#90ad9b,stroke-width:1.2px\n classDef planned fill:#eaf3ed,color:#20372a,stroke:#527f63,stroke-dasharray:5 4,stroke-width:1.3px\n classDef limit fill:#fff5e4,color:#6c4a1d,stroke:#bb975b,stroke-width:1.2px\n"
+  },
+  {
+    "slug": "02-platform",
+    "title": "平台设置",
+    "summary": "保留接待设置，在这里新增全量同步入口。",
+    "prototype": "platform",
+    "source": "client/reception-console.mjs、client/reply-policy-panel.mjs；新增 client/wechat-history-panel.mjs",
+    "branches": [
+      [
+        "点击接待名单",
+        "接待对象设置",
+        [
+          [
+            "添加 / 移除 / 保存",
+            "更新允许或排除名单",
+            "current"
+          ],
+          [
+            "新增：从同步通讯录选",
+            "同名对象按身份分列，确认后加入名单",
+            "planned"
+          ]
+        ]
+      ],
+      [
+        "点击人设与指令",
+        "当前 Agent 的接待要求",
+        [
+          [
+            "修改并保存",
+            "保存接待口径与边界",
+            "current"
+          ]
+        ]
+      ],
+      [
+        "点击回复测试",
+        "来信输入与测试结果",
+        [
+          [
+            "输入测试来信 → 生成",
+            "展示回复草稿或明确失败原因",
+            "current"
+          ]
+        ]
+      ],
+      [
+        "点击运行日志",
+        "接待日志查看器",
+        [
+          [
+            "刷新 / 查看记录",
+            "查看当次接待处理情况",
+            "current"
+          ]
+        ]
+      ],
+      [
+        "点击高级设置",
+        "时间、群聊规则等设置",
+        [
+          [
+            "修改并保存",
+            "保存接待约束",
+            "current"
+          ]
+        ]
+      ],
+      [
+        "新增：数据同步",
+        "账号与来源选择页",
+        [
+          [
+            "检测账号 → 选择来源",
+            "展示可读取、未登录、不可读取状态",
+            "planned"
+          ],
+          [
+            "开始 / 取消 / 重试",
+            "进入独立全量同步流程图",
+            "planned"
+          ],
+          [
+            "查看联系人与历史",
+            "跳转聊天整理的历史页签",
+            "planned"
+          ]
+        ],
+        true
+      ],
+      [
+        "新增：Chatwoot 桥接",
+        "收件箱 / 会话 / 回执映射向导",
+        [
+          [
+            "检查配置",
+            "显示待配置或检查结果，连接需另行验证",
+            "planned"
+          ]
+        ],
+        true
+      ]
+    ],
+    "priority": "P0：数据同步；P2：Chatwoot 桥接",
+    "mermaid": "flowchart LR\n root[\"平台设置<br/>功能点击分支\"]:::entry\n root --> b0[\"点击接待名单\"]:::current\n b0 --> b0s[\"接待对象设置\"]:::current\n b0s --> b0a0[\"添加 / 移除 / 保存\"]:::current\n b0a0 --> b0r0[\"更新允许或排除名单\"]:::current\n b0s -.-> b0a1[\"新增：从同步通讯录选\"]:::planned\n b0a1 --> b0r1[\"同名对象按身份分列，确认后加入名单\"]:::planned\n root --> b1[\"点击人设与指令\"]:::current\n b1 --> b1s[\"当前 Agent 的接待要求\"]:::current\n b1s --> b1a0[\"修改并保存\"]:::current\n b1a0 --> b1r0[\"保存接待口径与边界\"]:::current\n root --> b2[\"点击回复测试\"]:::current\n b2 --> b2s[\"来信输入与测试结果\"]:::current\n b2s --> b2a0[\"输入测试来信 → 生成\"]:::current\n b2a0 --> b2r0[\"展示回复草稿或明确失败原因\"]:::current\n root --> b3[\"点击运行日志\"]:::current\n b3 --> b3s[\"接待日志查看器\"]:::current\n b3s --> b3a0[\"刷新 / 查看记录\"]:::current\n b3a0 --> b3r0[\"查看当次接待处理情况\"]:::current\n root --> b4[\"点击高级设置\"]:::current\n b4 --> b4s[\"时间、群聊规则等设置\"]:::current\n b4s --> b4a0[\"修改并保存\"]:::current\n b4a0 --> b4r0[\"保存接待约束\"]:::current\n root -.-> b5[\"新增：数据同步\"]:::planned\n b5 --> b5s[\"账号与来源选择页\"]:::planned\n b5s -.-> b5a0[\"检测账号 → 选择来源\"]:::planned\n b5a0 --> b5r0[\"展示可读取、未登录、不可读取状态\"]:::planned\n b5s -.-> b5a1[\"开始 / 取消 / 重试\"]:::planned\n b5a1 --> b5r1[\"进入独立全量同步流程图\"]:::planned\n b5s -.-> b5a2[\"查看联系人与历史\"]:::planned\n b5a2 --> b5r2[\"跳转聊天整理的历史页签\"]:::planned\n root -.-> b6[\"新增：Chatwoot 桥接\"]:::planned\n b6 --> b6s[\"收件箱 / 会话 / 回执映射向导\"]:::planned\n b6s -.-> b6a0[\"检查配置\"]:::planned\n b6a0 --> b6r0[\"显示待配置或检查结果，连接需另行验证\"]:::planned\n classDef entry fill:#286044,color:#fff,stroke:#286044,stroke-width:2px\n classDef current fill:#fff,color:#20372a,stroke:#90ad9b,stroke-width:1.2px\n classDef planned fill:#eaf3ed,color:#20372a,stroke:#527f63,stroke-dasharray:5 4,stroke-width:1.3px\n classDef limit fill:#fff5e4,color:#6c4a1d,stroke:#bb975b,stroke-width:1.2px\n"
+  },
+  {
+    "slug": "03-agents",
+    "title": "Agent",
+    "summary": "维护角色、知识与示教；新增流程及工具权限。",
+    "prototype": "agents",
+    "source": "client/workspace.mjs、client/teaching-panel.mjs、client/knowledge-panel.mjs",
+    "branches": [
+      [
+        "点击 Agent 列表",
+        "当前 Agent 详情",
+        [
+          [
+            "选择一个 Agent",
+            "切换角色、指令与绑定资料",
+            "current"
+          ]
+        ]
+      ],
+      [
+        "点击新建 / 编辑",
+        "Agent 表单",
+        [
+          [
+            "填写名称与指令 → 保存",
+            "校验后更新列表与当前配置",
+            "current"
+          ],
+          [
+            "取消",
+            "退出编辑，不保存本次修改",
+            "current"
+          ]
+        ]
+      ],
+      [
+        "点击复制 / 删除",
+        "副本表单或删除确认",
+        [
+          [
+            "确认复制",
+            "创建独立副本",
+            "current"
+          ],
+          [
+            "确认删除 / 取消",
+            "删除所选配置或返回",
+            "current"
+          ]
+        ]
+      ],
+      [
+        "点击知识 / 资源",
+        "该 Agent 的知识与素材",
+        [
+          [
+            "管理绑定资料",
+            "进入知识库，查看索引与内容",
+            "current"
+          ]
+        ]
+      ],
+      [
+        "点击示教 / 录制",
+        "示教录制与分析面板",
+        [
+          [
+            "开始 → 停止 → 分析",
+            "生成可审阅的操作参考",
+            "current"
+          ],
+          [
+            "确认可用后保存",
+            "保存为该 Agent 的示教参考",
+            "current"
+          ]
+        ]
+      ],
+      [
+        "新增：绑定接待流程",
+        "SOP 选择与节点职责",
+        [
+          [
+            "选择流程与负责节点",
+            "保存角色分工；可去流程页试运行",
+            "planned"
+          ]
+        ],
+        true
+      ],
+      [
+        "新增：工具与发送权限",
+        "权限选择与说明",
+        [
+          [
+            "仅草稿 / 人工确认 / 受控自动",
+            "保存权限；执行时再次检查接管状态",
+            "planned"
+          ]
+        ],
+        true
+      ]
+    ],
+    "priority": "P1：角色分工、工具白名单与发送权限",
+    "mermaid": "flowchart LR\n root[\"Agent<br/>功能点击分支\"]:::entry\n root --> b0[\"点击 Agent 列表\"]:::current\n b0 --> b0s[\"当前 Agent 详情\"]:::current\n b0s --> b0a0[\"选择一个 Agent\"]:::current\n b0a0 --> b0r0[\"切换角色、指令与绑定资料\"]:::current\n root --> b1[\"点击新建 / 编辑\"]:::current\n b1 --> b1s[\"Agent 表单\"]:::current\n b1s --> b1a0[\"填写名称与指令 → 保存\"]:::current\n b1a0 --> b1r0[\"校验后更新列表与当前配置\"]:::current\n b1s --> b1a1[\"取消\"]:::current\n b1a1 --> b1r1[\"退出编辑，不保存本次修改\"]:::current\n root --> b2[\"点击复制 / 删除\"]:::current\n b2 --> b2s[\"副本表单或删除确认\"]:::current\n b2s --> b2a0[\"确认复制\"]:::current\n b2a0 --> b2r0[\"创建独立副本\"]:::current\n b2s --> b2a1[\"确认删除 / 取消\"]:::current\n b2a1 --> b2r1[\"删除所选配置或返回\"]:::current\n root --> b3[\"点击知识 / 资源\"]:::current\n b3 --> b3s[\"该 Agent 的知识与素材\"]:::current\n b3s --> b3a0[\"管理绑定资料\"]:::current\n b3a0 --> b3r0[\"进入知识库，查看索引与内容\"]:::current\n root --> b4[\"点击示教 / 录制\"]:::current\n b4 --> b4s[\"示教录制与分析面板\"]:::current\n b4s --> b4a0[\"开始 → 停止 → 分析\"]:::current\n b4a0 --> b4r0[\"生成可审阅的操作参考\"]:::current\n b4s --> b4a1[\"确认可用后保存\"]:::current\n b4a1 --> b4r1[\"保存为该 Agent 的示教参考\"]:::current\n root -.-> b5[\"新增：绑定接待流程\"]:::planned\n b5 --> b5s[\"SOP 选择与节点职责\"]:::planned\n b5s -.-> b5a0[\"选择流程与负责节点\"]:::planned\n b5a0 --> b5r0[\"保存角色分工；可去流程页试运行\"]:::planned\n root -.-> b6[\"新增：工具与发送权限\"]:::planned\n b6 --> b6s[\"权限选择与说明\"]:::planned\n b6s -.-> b6a0[\"仅草稿 / 人工确认 / 受控自动\"]:::planned\n b6a0 --> b6r0[\"保存权限；执行时再次检查接管状态\"]:::planned\n classDef entry fill:#286044,color:#fff,stroke:#286044,stroke-width:2px\n classDef current fill:#fff,color:#20372a,stroke:#90ad9b,stroke-width:1.2px\n classDef planned fill:#eaf3ed,color:#20372a,stroke:#527f63,stroke-dasharray:5 4,stroke-width:1.3px\n classDef limit fill:#fff5e4,color:#6c4a1d,stroke:#bb975b,stroke-width:1.2px\n"
+  },
+  {
+    "slug": "04-knowledge",
+    "title": "知识库",
+    "summary": "上传、索引与检索产品资料，引用可以回到原文。",
+    "prototype": "knowledge",
+    "source": "client/knowledge-panel.mjs",
+    "branches": [
+      [
+        "点击 Agent / 资料分组",
+        "该范围的知识列表",
+        [
+          [
+            "选择一项",
+            "查看资料状态、名称与来源",
+            "current"
+          ]
+        ]
+      ],
+      [
+        "点击上传 / 添加资料",
+        "本地文件选择与导入",
+        [
+          [
+            "支持格式且可读取",
+            "建立条目 → 索引 → 显示可检索",
+            "current"
+          ],
+          [
+            "格式错误或读取失败",
+            "显示原因，不伪装索引成功",
+            "current"
+          ]
+        ]
+      ],
+      [
+        "点击搜索",
+        "关键词输入与检索结果",
+        [
+          [
+            "点击匹配结果",
+            "展开摘要、原文与来源",
+            "current"
+          ],
+          [
+            "没有匹配",
+            "显示空结果，可调整查询",
+            "current"
+          ]
+        ]
+      ],
+      [
+        "点击查看 / 下载",
+        "资料预览或保存对话框",
+        [
+          [
+            "打开原始资料",
+            "核对型号、参数与图片",
+            "current"
+          ],
+          [
+            "取消保存",
+            "返回列表",
+            "current"
+          ]
+        ]
+      ],
+      [
+        "点击重建索引 / 删除",
+        "索引操作或删除确认",
+        [
+          [
+            "确认重建",
+            "显示执行中、成功或失败",
+            "current"
+          ],
+          [
+            "确认删除",
+            "移除知识条目；取消则保留",
+            "current"
+          ]
+        ]
+      ],
+      [
+        "新增：引用片段",
+        "出处、段落与原图入口",
+        [
+          [
+            "查看来源",
+            "从回复草稿回到具体依据",
+            "planned"
+          ]
+        ],
+        true
+      ],
+      [
+        "新增：资料与客户记忆分开",
+        "产品事实 / 客户记忆入口",
+        [
+          [
+            "管理客户记忆",
+            "转到聊天整理；确认、失效均保留来源",
+            "planned"
+          ]
+        ],
+        true
+      ]
+    ],
+    "priority": "P1：可追溯引用；P2：客户记忆管理",
+    "mermaid": "flowchart LR\n root[\"知识库<br/>功能点击分支\"]:::entry\n root --> b0[\"点击 Agent / 资料分组\"]:::current\n b0 --> b0s[\"该范围的知识列表\"]:::current\n b0s --> b0a0[\"选择一项\"]:::current\n b0a0 --> b0r0[\"查看资料状态、名称与来源\"]:::current\n root --> b1[\"点击上传 / 添加资料\"]:::current\n b1 --> b1s[\"本地文件选择与导入\"]:::current\n b1s --> b1a0[\"支持格式且可读取\"]:::current\n b1a0 --> b1r0[\"建立条目 → 索引 → 显示可检索\"]:::current\n b1s --> b1a1[\"格式错误或读取失败\"]:::current\n b1a1 --> b1r1[\"显示原因，不伪装索引成功\"]:::current\n root --> b2[\"点击搜索\"]:::current\n b2 --> b2s[\"关键词输入与检索结果\"]:::current\n b2s --> b2a0[\"点击匹配结果\"]:::current\n b2a0 --> b2r0[\"展开摘要、原文与来源\"]:::current\n b2s --> b2a1[\"没有匹配\"]:::current\n b2a1 --> b2r1[\"显示空结果，可调整查询\"]:::current\n root --> b3[\"点击查看 / 下载\"]:::current\n b3 --> b3s[\"资料预览或保存对话框\"]:::current\n b3s --> b3a0[\"打开原始资料\"]:::current\n b3a0 --> b3r0[\"核对型号、参数与图片\"]:::current\n b3s --> b3a1[\"取消保存\"]:::current\n b3a1 --> b3r1[\"返回列表\"]:::current\n root --> b4[\"点击重建索引 / 删除\"]:::current\n b4 --> b4s[\"索引操作或删除确认\"]:::current\n b4s --> b4a0[\"确认重建\"]:::current\n b4a0 --> b4r0[\"显示执行中、成功或失败\"]:::current\n b4s --> b4a1[\"确认删除\"]:::current\n b4a1 --> b4r1[\"移除知识条目；取消则保留\"]:::current\n root -.-> b5[\"新增：引用片段\"]:::planned\n b5 --> b5s[\"出处、段落与原图入口\"]:::planned\n b5s -.-> b5a0[\"查看来源\"]:::planned\n b5a0 --> b5r0[\"从回复草稿回到具体依据\"]:::planned\n root -.-> b6[\"新增：资料与客户记忆分开\"]:::planned\n b6 --> b6s[\"产品事实 / 客户记忆入口\"]:::planned\n b6s -.-> b6a0[\"管理客户记忆\"]:::planned\n b6a0 --> b6r0[\"转到聊天整理；确认、失效均保留来源\"]:::planned\n classDef entry fill:#286044,color:#fff,stroke:#286044,stroke-width:2px\n classDef current fill:#fff,color:#20372a,stroke:#90ad9b,stroke-width:1.2px\n classDef planned fill:#eaf3ed,color:#20372a,stroke:#527f63,stroke-dasharray:5 4,stroke-width:1.3px\n classDef limit fill:#fff5e4,color:#6c4a1d,stroke:#bb975b,stroke-width:1.2px\n"
+  },
+  {
+    "slug": "05-tasks",
+    "title": "任务",
+    "summary": "单次和周期定时任务保留；新增明确身份选人及接管队列。",
+    "prototype": "tasks",
+    "source": "client/task-composer.mjs、client/workspace.mjs",
+    "branches": [
+      [
+        "点击新建任务",
+        "任务编辑弹窗",
+        [
+          [
+            "填写名称、对象与内容",
+            "预览将发送的内容与对象",
+            "current"
+          ],
+          [
+            "单次 / 每天 / 工作日 / 自选星期",
+            "显示时区与下次执行时间",
+            "current"
+          ],
+          [
+            "确认保存",
+            "加入计划列表，等待到时检查",
+            "current"
+          ]
+        ]
+      ],
+      [
+        "点击已有任务",
+        "任务详情与执行记录",
+        [
+          [
+            "查看计划与结果",
+            "查看对象、内容、下次执行及历史",
+            "current"
+          ],
+          [
+            "暂停 / 恢复",
+            "改变计划是否继续调度",
+            "current"
+          ],
+          [
+            "删除 → 确认 / 取消",
+            "删除计划或返回列表",
+            "current"
+          ]
+        ]
+      ],
+      [
+        "任务到期",
+        "账号、对象与发送条件检查",
+        [
+          [
+            "条件通过",
+            "执行并记录本地发送结果",
+            "current"
+          ],
+          [
+            "条件不满足",
+            "显示失败或待处理，不显示成功",
+            "current"
+          ]
+        ]
+      ],
+      [
+        "新增：从已同步通讯录选择",
+        "可搜索的身份列表",
+        [
+          [
+            "勾选 → 核对来源账号和身份",
+            "带入任务表单；不自动创建或发送",
+            "planned"
+          ]
+        ],
+        true
+      ],
+      [
+        "新增：待确认 / 执行中 / 需处理 / 已完成",
+        "处理队列与任务详情",
+        [
+          [
+            "接手 / 交回 / 撤销待发",
+            "更新负责人或撤销状态，保留原记录",
+            "planned"
+          ],
+          [
+            "结果不明 → 核对",
+            "进入人工核查；禁止自动重发",
+            "planned"
+          ]
+        ],
+        true
+      ]
+    ],
+    "priority": "P0：明确身份与发送结果；P1：协作处理队列",
+    "mermaid": "flowchart LR\n root[\"任务<br/>功能点击分支\"]:::entry\n root --> b0[\"点击新建任务\"]:::current\n b0 --> b0s[\"任务编辑弹窗\"]:::current\n b0s --> b0a0[\"填写名称、对象与内容\"]:::current\n b0a0 --> b0r0[\"预览将发送的内容与对象\"]:::current\n b0s --> b0a1[\"单次 / 每天 / 工作日 / 自选星期\"]:::current\n b0a1 --> b0r1[\"显示时区与下次执行时间\"]:::current\n b0s --> b0a2[\"确认保存\"]:::current\n b0a2 --> b0r2[\"加入计划列表，等待到时检查\"]:::current\n root --> b1[\"点击已有任务\"]:::current\n b1 --> b1s[\"任务详情与执行记录\"]:::current\n b1s --> b1a0[\"查看计划与结果\"]:::current\n b1a0 --> b1r0[\"查看对象、内容、下次执行及历史\"]:::current\n b1s --> b1a1[\"暂停 / 恢复\"]:::current\n b1a1 --> b1r1[\"改变计划是否继续调度\"]:::current\n b1s --> b1a2[\"删除 → 确认 / 取消\"]:::current\n b1a2 --> b1r2[\"删除计划或返回列表\"]:::current\n root --> b2[\"任务到期\"]:::current\n b2 --> b2s[\"账号、对象与发送条件检查\"]:::current\n b2s --> b2a0[\"条件通过\"]:::current\n b2a0 --> b2r0[\"执行并记录本地发送结果\"]:::current\n b2s --> b2a1[\"条件不满足\"]:::current\n b2a1 --> b2r1[\"显示失败或待处理，不显示成功\"]:::current\n root -.-> b3[\"新增：从已同步通讯录选择\"]:::planned\n b3 --> b3s[\"可搜索的身份列表\"]:::planned\n b3s -.-> b3a0[\"勾选 → 核对来源账号和身份\"]:::planned\n b3a0 --> b3r0[\"带入任务表单；不自动创建或发送\"]:::planned\n root -.-> b4[\"新增：待确认 / 执行中 / 需处理 / 已完成\"]:::planned\n b4 --> b4s[\"处理队列与任务详情\"]:::planned\n b4s -.-> b4a0[\"接手 / 交回 / 撤销待发\"]:::planned\n b4a0 --> b4r0[\"更新负责人或撤销状态，保留原记录\"]:::planned\n b4s -.-> b4a1[\"结果不明 → 核对\"]:::planned\n b4a1 --> b4r1[\"进入人工核查；禁止自动重发\"]:::planned\n classDef entry fill:#286044,color:#fff,stroke:#286044,stroke-width:2px\n classDef current fill:#fff,color:#20372a,stroke:#90ad9b,stroke-width:1.2px\n classDef planned fill:#eaf3ed,color:#20372a,stroke:#527f63,stroke-dasharray:5 4,stroke-width:1.3px\n classDef limit fill:#fff5e4,color:#6c4a1d,stroke:#bb975b,stroke-width:1.2px\n"
+  },
+  {
+    "slug": "06-organize",
+    "title": "聊天整理",
+    "summary": "接待记录和历史归档分开；新历史页可以按联系人查看。",
+    "prototype": "organize",
+    "source": "client/archive-workspace.mjs；新增 client/wechat-history-panel.mjs",
+    "branches": [
+      [
+        "点击接待记录",
+        "当前已有的接待记录列表",
+        [
+          [
+            "筛选 / 查看一条记录",
+            "展开来信、回复与处理情况",
+            "current"
+          ]
+        ]
+      ],
+      [
+        "点击导入整理",
+        "输入或导入聊天内容",
+        [
+          [
+            "预览 → 生成整理",
+            "显示需求、待核实事项与下一步",
+            "current"
+          ],
+          [
+            "输入为空或读取失败",
+            "显示原因，返回修改",
+            "current"
+          ]
+        ]
+      ],
+      [
+        "新增：微信联系人与历史",
+        "独立历史归档页签",
+        [
+          [
+            "未同步 → 前往同步",
+            "打开平台设置的数据同步",
+            "planned"
+          ],
+          [
+            "已同步 → 全部联系人 / 有消息会话",
+            "显示来源账号与可搜索的列表",
+            "planned"
+          ]
+        ],
+        true
+      ],
+      [
+        "新增：点选历史联系人",
+        "身份标识与消息时间线",
+        [
+          [
+            "同名联系人",
+            "按来源身份分列，不凭名字合并",
+            "planned"
+          ],
+          [
+            "有历史记录",
+            "展示原始时间、方向与消息内容",
+            "planned"
+          ],
+          [
+            "没有历史 / 媒体无原件",
+            "明确显示无记录或原件未获取",
+            "limit"
+          ]
+        ],
+        true
+      ],
+      [
+        "新增：加入待建任务对象",
+        "任务页的新建表单",
+        [
+          [
+            "核对账号、对象、内容、时间",
+            "保存明确计划；历史不触发自动回复",
+            "planned"
+          ]
+        ],
+        true
+      ],
+      [
+        "新增：客户记忆",
+        "待确认、已确认、已失效列表",
+        [
+          [
+            "查看来源 → 确认",
+            "保留出处后用于后续接待",
+            "planned"
+          ],
+          [
+            "标记失效 / 删除",
+            "停止后续使用，原始消息保留",
+            "planned"
+          ]
+        ],
+        true
+      ]
+    ],
+    "priority": "P0：独立联系人与历史；P2：有来源的客户记忆",
+    "mermaid": "flowchart LR\n root[\"聊天整理<br/>功能点击分支\"]:::entry\n root --> b0[\"点击接待记录\"]:::current\n b0 --> b0s[\"当前已有的接待记录列表\"]:::current\n b0s --> b0a0[\"筛选 / 查看一条记录\"]:::current\n b0a0 --> b0r0[\"展开来信、回复与处理情况\"]:::current\n root --> b1[\"点击导入整理\"]:::current\n b1 --> b1s[\"输入或导入聊天内容\"]:::current\n b1s --> b1a0[\"预览 → 生成整理\"]:::current\n b1a0 --> b1r0[\"显示需求、待核实事项与下一步\"]:::current\n b1s --> b1a1[\"输入为空或读取失败\"]:::current\n b1a1 --> b1r1[\"显示原因，返回修改\"]:::current\n root -.-> b2[\"新增：微信联系人与历史\"]:::planned\n b2 --> b2s[\"独立历史归档页签\"]:::planned\n b2s -.-> b2a0[\"未同步 → 前往同步\"]:::planned\n b2a0 --> b2r0[\"打开平台设置的数据同步\"]:::planned\n b2s -.-> b2a1[\"已同步 → 全部联系人 / 有消息会话\"]:::planned\n b2a1 --> b2r1[\"显示来源账号与可搜索的列表\"]:::planned\n root -.-> b3[\"新增：点选历史联系人\"]:::planned\n b3 --> b3s[\"身份标识与消息时间线\"]:::planned\n b3s -.-> b3a0[\"同名联系人\"]:::planned\n b3a0 --> b3r0[\"按来源身份分列，不凭名字合并\"]:::planned\n b3s -.-> b3a1[\"有历史记录\"]:::planned\n b3a1 --> b3r1[\"展示原始时间、方向与消息内容\"]:::planned\n b3s --> b3a2[\"没有历史 / 媒体无原件\"]:::limit\n b3a2 --> b3r2[\"明确显示无记录或原件未获取\"]:::limit\n root -.-> b4[\"新增：加入待建任务对象\"]:::planned\n b4 --> b4s[\"任务页的新建表单\"]:::planned\n b4s -.-> b4a0[\"核对账号、对象、内容、时间\"]:::planned\n b4a0 --> b4r0[\"保存明确计划；历史不触发自动回复\"]:::planned\n root -.-> b5[\"新增：客户记忆\"]:::planned\n b5 --> b5s[\"待确认、已确认、已失效列表\"]:::planned\n b5s -.-> b5a0[\"查看来源 → 确认\"]:::planned\n b5a0 --> b5r0[\"保留出处后用于后续接待\"]:::planned\n b5s -.-> b5a1[\"标记失效 / 删除\"]:::planned\n b5a1 --> b5r1[\"停止后续使用，原始消息保留\"]:::planned\n classDef entry fill:#286044,color:#fff,stroke:#286044,stroke-width:2px\n classDef current fill:#fff,color:#20372a,stroke:#90ad9b,stroke-width:1.2px\n classDef planned fill:#eaf3ed,color:#20372a,stroke:#527f63,stroke-dasharray:5 4,stroke-width:1.3px\n classDef limit fill:#fff5e4,color:#6c4a1d,stroke:#bb975b,stroke-width:1.2px\n"
+  },
+  {
+    "slug": "07-reports",
+    "title": "运行数据",
+    "summary": "刷新和导出接待统计；历史同步量单独展示。",
+    "prototype": "analytics",
+    "source": "client/reports-panel.mjs",
+    "branches": [
+      [
+        "点击刷新",
+        "读取当前运行统计",
+        [
+          [
+            "成功",
+            "更新接待、生成、发送与失败数据",
+            "current"
+          ],
+          [
+            "读取失败",
+            "显示错误与可重试状态",
+            "current"
+          ]
+        ]
+      ],
+      [
+        "点击导出运行数据",
+        "本机保存对话框",
+        [
+          [
+            "确认保存",
+            "保存当前统计文件并反馈结果",
+            "current"
+          ],
+          [
+            "取消 / 保存失败",
+            "返回或提示原因",
+            "current"
+          ]
+        ]
+      ],
+      [
+        "查看模型与发送统计",
+        "当前已有统计区",
+        [
+          [
+            "按展示项核对",
+            "生成次数与发送结果分别显示",
+            "current"
+          ]
+        ]
+      ],
+      [
+        "新增：历史同步统计",
+        "账号 / 读取范围 / 导入结果",
+        [
+          [
+            "查看本次与累计数量",
+            "单列联系人、会话、历史消息；不计入新接待",
+            "planned"
+          ]
+        ],
+        true
+      ],
+      [
+        "新增：点击一次运行",
+        "步骤、用量、工具与结果详情",
+        [
+          [
+            "查看调用记录",
+            "关联草稿、人工确认和发送记录",
+            "planned"
+          ],
+          [
+            "异常 → 查看对应任务",
+            "跳到人工核对入口",
+            "planned"
+          ]
+        ],
+        true
+      ]
+    ],
+    "priority": "P1：逐次运行追踪与工具调用账本",
+    "mermaid": "flowchart LR\n root[\"运行数据<br/>功能点击分支\"]:::entry\n root --> b0[\"点击刷新\"]:::current\n b0 --> b0s[\"读取当前运行统计\"]:::current\n b0s --> b0a0[\"成功\"]:::current\n b0a0 --> b0r0[\"更新接待、生成、发送与失败数据\"]:::current\n b0s --> b0a1[\"读取失败\"]:::current\n b0a1 --> b0r1[\"显示错误与可重试状态\"]:::current\n root --> b1[\"点击导出运行数据\"]:::current\n b1 --> b1s[\"本机保存对话框\"]:::current\n b1s --> b1a0[\"确认保存\"]:::current\n b1a0 --> b1r0[\"保存当前统计文件并反馈结果\"]:::current\n b1s --> b1a1[\"取消 / 保存失败\"]:::current\n b1a1 --> b1r1[\"返回或提示原因\"]:::current\n root --> b2[\"查看模型与发送统计\"]:::current\n b2 --> b2s[\"当前已有统计区\"]:::current\n b2s --> b2a0[\"按展示项核对\"]:::current\n b2a0 --> b2r0[\"生成次数与发送结果分别显示\"]:::current\n root -.-> b3[\"新增：历史同步统计\"]:::planned\n b3 --> b3s[\"账号 / 读取范围 / 导入结果\"]:::planned\n b3s -.-> b3a0[\"查看本次与累计数量\"]:::planned\n b3a0 --> b3r0[\"单列联系人、会话、历史消息；不计入新接待\"]:::planned\n root -.-> b4[\"新增：点击一次运行\"]:::planned\n b4 --> b4s[\"步骤、用量、工具与结果详情\"]:::planned\n b4s -.-> b4a0[\"查看调用记录\"]:::planned\n b4a0 --> b4r0[\"关联草稿、人工确认和发送记录\"]:::planned\n b4s -.-> b4a1[\"异常 → 查看对应任务\"]:::planned\n b4a1 --> b4r1[\"跳到人工核对入口\"]:::planned\n classDef entry fill:#286044,color:#fff,stroke:#286044,stroke-width:2px\n classDef current fill:#fff,color:#20372a,stroke:#90ad9b,stroke-width:1.2px\n classDef planned fill:#eaf3ed,color:#20372a,stroke:#527f63,stroke-dasharray:5 4,stroke-width:1.3px\n classDef limit fill:#fff5e4,color:#6c4a1d,stroke:#bb975b,stroke-width:1.2px\n"
+  },
+  {
+    "slug": "08-models",
+    "title": "模型与 API",
+    "summary": "保留自动选择池、自定义连接及连接测试。",
+    "prototype": "models",
+    "source": "client/workspace.mjs（模型与 API 页面）",
+    "branches": [
+      [
+        "点击自动选择池 / 自定义 API",
+        "连接模式页签",
+        [
+          [
+            "刷新状态 → 保存选择",
+            "更新当前模式和选中的连接",
+            "current"
+          ]
+        ]
+      ],
+      [
+        "点击连接检测 / 文字测试 / 视觉回复测试",
+        "对应测试结果区",
+        [
+          [
+            "连接可用",
+            "显示该项检查结果与响应",
+            "current"
+          ],
+          [
+            "密钥、网络或模型不匹配",
+            "显示具体失败；不视为整体接待成功",
+            "current"
+          ]
+        ]
+      ],
+      [
+        "点击编辑优先连接 / ＋添加连接",
+        "地址、密钥与模型表单",
+        [
+          [
+            "测试此连接",
+            "验证当前填写的连接",
+            "current"
+          ],
+          [
+            "保存并使用此连接",
+            "校验后保存并选用",
+            "current"
+          ],
+          [
+            "放弃修改",
+            "返回原配置",
+            "current"
+          ]
+        ]
+      ],
+      [
+        "点击编辑 / 删除连接",
+        "连接编辑或删除确认",
+        [
+          [
+            "确认修改 / 删除",
+            "更新连接列表；取消则保留",
+            "current"
+          ]
+        ]
+      ],
+      [
+        "点击添加免费模型池",
+        "模型池配置",
+        [
+          [
+            "保存配置",
+            "加入可选择的连接池；可用性另行检测",
+            "current"
+          ]
+        ]
+      ],
+      [
+        "新增：按任务指定模型与上限",
+        "用途与调用限额设置",
+        [
+          [
+            "选择分流 / 草稿 / 整理用途",
+            "保存对应模型与单次调用上限",
+            "planned"
+          ]
+        ],
+        true
+      ]
+    ],
+    "priority": "P1：按用途分配模型与调用上限",
+    "mermaid": "flowchart LR\n root[\"模型与 API<br/>功能点击分支\"]:::entry\n root --> b0[\"点击自动选择池 / 自定义 API\"]:::current\n b0 --> b0s[\"连接模式页签\"]:::current\n b0s --> b0a0[\"刷新状态 → 保存选择\"]:::current\n b0a0 --> b0r0[\"更新当前模式和选中的连接\"]:::current\n root --> b1[\"点击连接检测 / 文字测试 / 视觉回复测试\"]:::current\n b1 --> b1s[\"对应测试结果区\"]:::current\n b1s --> b1a0[\"连接可用\"]:::current\n b1a0 --> b1r0[\"显示该项检查结果与响应\"]:::current\n b1s --> b1a1[\"密钥、网络或模型不匹配\"]:::current\n b1a1 --> b1r1[\"显示具体失败；不视为整体接待成功\"]:::current\n root --> b2[\"点击编辑优先连接 / ＋添加连接\"]:::current\n b2 --> b2s[\"地址、密钥与模型表单\"]:::current\n b2s --> b2a0[\"测试此连接\"]:::current\n b2a0 --> b2r0[\"验证当前填写的连接\"]:::current\n b2s --> b2a1[\"保存并使用此连接\"]:::current\n b2a1 --> b2r1[\"校验后保存并选用\"]:::current\n b2s --> b2a2[\"放弃修改\"]:::current\n b2a2 --> b2r2[\"返回原配置\"]:::current\n root --> b3[\"点击编辑 / 删除连接\"]:::current\n b3 --> b3s[\"连接编辑或删除确认\"]:::current\n b3s --> b3a0[\"确认修改 / 删除\"]:::current\n b3a0 --> b3r0[\"更新连接列表；取消则保留\"]:::current\n root --> b4[\"点击添加免费模型池\"]:::current\n b4 --> b4s[\"模型池配置\"]:::current\n b4s --> b4a0[\"保存配置\"]:::current\n b4a0 --> b4r0[\"加入可选择的连接池；可用性另行检测\"]:::current\n root -.-> b5[\"新增：按任务指定模型与上限\"]:::planned\n b5 --> b5s[\"用途与调用限额设置\"]:::planned\n b5s -.-> b5a0[\"选择分流 / 草稿 / 整理用途\"]:::planned\n b5a0 --> b5r0[\"保存对应模型与单次调用上限\"]:::planned\n classDef entry fill:#286044,color:#fff,stroke:#286044,stroke-width:2px\n classDef current fill:#fff,color:#20372a,stroke:#90ad9b,stroke-width:1.2px\n classDef planned fill:#eaf3ed,color:#20372a,stroke:#527f63,stroke-dasharray:5 4,stroke-width:1.3px\n classDef limit fill:#fff5e4,color:#6c4a1d,stroke:#bb975b,stroke-width:1.2px\n"
+  },
+  {
+    "slug": "09-settings",
+    "title": "设置与工作工具",
+    "summary": "外观、模型入口、更新检查和本机工具继续保留。",
+    "prototype": "settings",
+    "source": "client/workspace.mjs、client/background-panel.mjs、client/wechat-window-panel.mjs、client/runtime-log-panel.mjs",
+    "branches": [
+      [
+        "点击管理模型与 API",
+        "模型配置页面",
+        [
+          [
+            "继续编辑或测试",
+            "进入模型与 API 的具体分支",
+            "current"
+          ]
+        ]
+      ],
+      [
+        "点击检查更新 / 查看发布版本",
+        "更新检查结果或发布页面",
+        [
+          [
+            "有更新 / 已最新 / 检查失败",
+            "展示结果；查看发布页不等于已安装",
+            "current"
+          ]
+        ]
+      ],
+      [
+        "点击外观设置 / 背景设置",
+        "显示与背景面板",
+        [
+          [
+            "修改显示选项",
+            "预览并保存外观偏好",
+            "current"
+          ]
+        ]
+      ],
+      [
+        "点击顶部工作工具",
+        "工具菜单",
+        [
+          [
+            "运行日志",
+            "打开日志查看器",
+            "current"
+          ],
+          [
+            "微信识别 / 窗口控制",
+            "查看识别、定位与窗口状态",
+            "current"
+          ],
+          [
+            "后台运行",
+            "查看或调整后台相关状态",
+            "current"
+          ]
+        ]
+      ],
+      [
+        "点击快捷跳转 / 对话记录",
+        "页面搜索或记录入口",
+        [
+          [
+            "选择一个结果",
+            "打开对应页面或记录",
+            "current"
+          ]
+        ]
+      ],
+      [
+        "新增：数据备份与恢复",
+        "备份范围与恢复预览",
+        [
+          [
+            "选择归档 / 配置 → 确认",
+            "未来加入独立备份；当前尚未实现",
+            "planned"
+          ]
+        ],
+        true
+      ]
+    ],
+    "priority": "P2：备份与恢复；当前不触发软件更新",
+    "mermaid": "flowchart LR\n root[\"设置与工作工具<br/>功能点击分支\"]:::entry\n root --> b0[\"点击管理模型与 API\"]:::current\n b0 --> b0s[\"模型配置页面\"]:::current\n b0s --> b0a0[\"继续编辑或测试\"]:::current\n b0a0 --> b0r0[\"进入模型与 API 的具体分支\"]:::current\n root --> b1[\"点击检查更新 / 查看发布版本\"]:::current\n b1 --> b1s[\"更新检查结果或发布页面\"]:::current\n b1s --> b1a0[\"有更新 / 已最新 / 检查失败\"]:::current\n b1a0 --> b1r0[\"展示结果；查看发布页不等于已安装\"]:::current\n root --> b2[\"点击外观设置 / 背景设置\"]:::current\n b2 --> b2s[\"显示与背景面板\"]:::current\n b2s --> b2a0[\"修改显示选项\"]:::current\n b2a0 --> b2r0[\"预览并保存外观偏好\"]:::current\n root --> b3[\"点击顶部工作工具\"]:::current\n b3 --> b3s[\"工具菜单\"]:::current\n b3s --> b3a0[\"运行日志\"]:::current\n b3a0 --> b3r0[\"打开日志查看器\"]:::current\n b3s --> b3a1[\"微信识别 / 窗口控制\"]:::current\n b3a1 --> b3r1[\"查看识别、定位与窗口状态\"]:::current\n b3s --> b3a2[\"后台运行\"]:::current\n b3a2 --> b3r2[\"查看或调整后台相关状态\"]:::current\n root --> b4[\"点击快捷跳转 / 对话记录\"]:::current\n b4 --> b4s[\"页面搜索或记录入口\"]:::current\n b4s --> b4a0[\"选择一个结果\"]:::current\n b4a0 --> b4r0[\"打开对应页面或记录\"]:::current\n root -.-> b5[\"新增：数据备份与恢复\"]:::planned\n b5 --> b5s[\"备份范围与恢复预览\"]:::planned\n b5s -.-> b5a0[\"选择归档 / 配置 → 确认\"]:::planned\n b5a0 --> b5r0[\"未来加入独立备份；当前尚未实现\"]:::planned\n classDef entry fill:#286044,color:#fff,stroke:#286044,stroke-width:2px\n classDef current fill:#fff,color:#20372a,stroke:#90ad9b,stroke-width:1.2px\n classDef planned fill:#eaf3ed,color:#20372a,stroke:#527f63,stroke-dasharray:5 4,stroke-width:1.3px\n classDef limit fill:#fff5e4,color:#6c4a1d,stroke:#bb975b,stroke-width:1.2px\n"
+  },
+  {
+    "slug": "10-flow",
+    "title": "新增页：流程编排",
+    "summary": "把新消息到人工确认的步骤做成可试运行的流程。",
+    "prototype": "flow",
+    "source": "规划参考：StaffDeck composition/compiler.py、capabilities/host.py、handoff/core.py",
+    "branches": [
+      [
+        "新增：流程列表 / 新建",
+        "流程名称与节点画布",
+        [
+          [
+            "选择已有流程 / 新建",
+            "打开可编辑的节点与执行顺序",
+            "planned"
+          ]
+        ],
+        true
+      ],
+      [
+        "新增：点击一个节点",
+        "节点职责与配置面板",
+        [
+          [
+            "选择 Agent、知识、工具",
+            "限定当前节点可以使用的资源",
+            "planned"
+          ],
+          [
+            "选择仅草稿或人工确认",
+            "保存该节点执行条件",
+            "planned"
+          ]
+        ],
+        true
+      ],
+      [
+        "新增：试运行",
+        "输入演示来信，显示逐步结果",
+        [
+          [
+            "身份 → 范围 → 意图 → 检索 → 草稿",
+            "每一步展示输入依据与处理结果",
+            "planned"
+          ],
+          [
+            "走到人工确认节点",
+            "暂停并打开回复草稿，等待确认",
+            "planned"
+          ],
+          [
+            "停止 / 重置",
+            "终止本次模拟，保留演示轨迹",
+            "planned"
+          ]
+        ],
+        true
+      ],
+      [
+        "新增：人工确认后的分支",
+        "执行前再次检查",
+        [
+          [
+            "权限允许且未接管",
+            "执行一次并记录本地结果",
+            "planned"
+          ],
+          [
+            "人工已接管 / 权限不足",
+            "阻止 Agent 发送，交给人工",
+            "planned"
+          ],
+          [
+            "结果不明",
+            "转需处理；禁止自动重复发送",
+            "planned"
+          ]
+        ],
+        true
+      ]
+    ],
+    "priority": "P1：先固化一条接待 SOP，再开放通用编排",
+    "mermaid": "flowchart LR\n root[\"新增页：流程编排<br/>功能点击分支\"]:::entry\n root -.-> b0[\"新增：流程列表 / 新建\"]:::planned\n b0 --> b0s[\"流程名称与节点画布\"]:::planned\n b0s -.-> b0a0[\"选择已有流程 / 新建\"]:::planned\n b0a0 --> b0r0[\"打开可编辑的节点与执行顺序\"]:::planned\n root -.-> b1[\"新增：点击一个节点\"]:::planned\n b1 --> b1s[\"节点职责与配置面板\"]:::planned\n b1s -.-> b1a0[\"选择 Agent、知识、工具\"]:::planned\n b1a0 --> b1r0[\"限定当前节点可以使用的资源\"]:::planned\n b1s -.-> b1a1[\"选择仅草稿或人工确认\"]:::planned\n b1a1 --> b1r1[\"保存该节点执行条件\"]:::planned\n root -.-> b2[\"新增：试运行\"]:::planned\n b2 --> b2s[\"输入演示来信，显示逐步结果\"]:::planned\n b2s -.-> b2a0[\"身份 → 范围 → 意图 → 检索 → 草稿\"]:::planned\n b2a0 --> b2r0[\"每一步展示输入依据与处理结果\"]:::planned\n b2s -.-> b2a1[\"走到人工确认节点\"]:::planned\n b2a1 --> b2r1[\"暂停并打开回复草稿，等待确认\"]:::planned\n b2s -.-> b2a2[\"停止 / 重置\"]:::planned\n b2a2 --> b2r2[\"终止本次模拟，保留演示轨迹\"]:::planned\n root -.-> b3[\"新增：人工确认后的分支\"]:::planned\n b3 --> b3s[\"执行前再次检查\"]:::planned\n b3s -.-> b3a0[\"权限允许且未接管\"]:::planned\n b3a0 --> b3r0[\"执行一次并记录本地结果\"]:::planned\n b3s -.-> b3a1[\"人工已接管 / 权限不足\"]:::planned\n b3a1 --> b3r1[\"阻止 Agent 发送，交给人工\"]:::planned\n b3s -.-> b3a2[\"结果不明\"]:::planned\n b3a2 --> b3r2[\"转需处理；禁止自动重复发送\"]:::planned\n classDef entry fill:#286044,color:#fff,stroke:#286044,stroke-width:2px\n classDef current fill:#fff,color:#20372a,stroke:#90ad9b,stroke-width:1.2px\n classDef planned fill:#eaf3ed,color:#20372a,stroke:#527f63,stroke-dasharray:5 4,stroke-width:1.3px\n classDef limit fill:#fff5e4,color:#6c4a1d,stroke:#bb975b,stroke-width:1.2px\n"
+  },
+  {
+    "slug": "11-full-sync",
+    "title": "新增重点：全量联系人与历史同步",
+    "summary": "检测账号 → 读取条件 → 同步或取消 → 查联系人和消息。",
+    "prototype": "platform",
+    "source": "新增 server/wechat-history-service.mjs、server/wechat-history-worker.py、client/wechat-history-panel.mjs",
+    "branches": [
+      [
+        "进入平台设置 → 数据同步",
+        "选择本机数据库或可信导出文件",
+        [
+          [
+            "检测本机账号",
+            "列出来源账号与当前读取状态",
+            "planned"
+          ],
+          [
+            "未登录 / 不可读取",
+            "显示原因；登录对应账号或选择可读来源",
+            "planned"
+          ]
+        ],
+        true
+      ],
+      [
+        "选择账号 → 开始同步",
+        "校验来源身份、读取条件与空间",
+        [
+          [
+            "检查通过",
+            "开始只读副本与联系人、会话、消息归档",
+            "planned"
+          ],
+          [
+            "检查失败 / 空间不足",
+            "本次不提交，保留之前成功的归档",
+            "planned"
+          ]
+        ],
+        true
+      ],
+      [
+        "同步进度页",
+        "分阶段显示正在处理什么",
+        [
+          [
+            "点击取消",
+            "回滚本次未完成写入；可重新开始",
+            "planned"
+          ],
+          [
+            "完成全部阶段",
+            "显示来源、日期范围、联系人、会话和消息数",
+            "planned"
+          ],
+          [
+            "再次同步",
+            "按稳定消息身份合并，重复记录不新增",
+            "planned"
+          ]
+        ],
+        true
+      ],
+      [
+        "点击查看联系人 / 查看历史",
+        "聊天整理 → 微信联系人与历史",
+        [
+          [
+            "搜昵称 / 备注 / 来源身份",
+            "同名对象分开显示；点选后查看消息",
+            "planned"
+          ],
+          [
+            "选择有消息会话",
+            "展示消息原文、方向与原始时间",
+            "planned"
+          ],
+          [
+            "选择无消息联系人",
+            "显示本机没有该会话历史",
+            "limit"
+          ]
+        ],
+        true
+      ],
+      [
+        "检查完整历史的覆盖范围",
+        "覆盖说明与媒体状态",
+        [
+          [
+            "早期记录只在手机",
+            "先用微信迁移到电脑，再重新同步",
+            "limit"
+          ],
+          [
+            "图片 / 语音等原件缺失",
+            "标记未获取，不能宣称媒体已完整同步",
+            "limit"
+          ]
+        ],
+        true
+      ],
+      [
+        "选择联系人用于接待或任务",
+        "独立确认目标与权限",
+        [
+          [
+            "明确加入允许名单 / 创建任务",
+            "才进入后续接待或计划流程",
+            "planned"
+          ],
+          [
+            "只做历史同步",
+            "不发消息、不调用模型、不增加新接待次数",
+            "planned"
+          ]
+        ],
+        true
+      ]
+    ],
+    "priority": "P0：本机全量归档；不承诺手机未迁移内容和缺失媒体",
+    "mermaid": "flowchart LR\n root[\"新增重点：全量联系人与历史同步<br/>功能点击分支\"]:::entry\n root -.-> b0[\"进入平台设置 → 数据同步\"]:::planned\n b0 --> b0s[\"选择本机数据库或可信导出文件\"]:::planned\n b0s -.-> b0a0[\"检测本机账号\"]:::planned\n b0a0 --> b0r0[\"列出来源账号与当前读取状态\"]:::planned\n b0s -.-> b0a1[\"未登录 / 不可读取\"]:::planned\n b0a1 --> b0r1[\"显示原因；登录对应账号或选择可读来源\"]:::planned\n root -.-> b1[\"选择账号 → 开始同步\"]:::planned\n b1 --> b1s[\"校验来源身份、读取条件与空间\"]:::planned\n b1s -.-> b1a0[\"检查通过\"]:::planned\n b1a0 --> b1r0[\"开始只读副本与联系人、会话、消息归档\"]:::planned\n b1s -.-> b1a1[\"检查失败 / 空间不足\"]:::planned\n b1a1 --> b1r1[\"本次不提交，保留之前成功的归档\"]:::planned\n root -.-> b2[\"同步进度页\"]:::planned\n b2 --> b2s[\"分阶段显示正在处理什么\"]:::planned\n b2s -.-> b2a0[\"点击取消\"]:::planned\n b2a0 --> b2r0[\"回滚本次未完成写入；可重新开始\"]:::planned\n b2s -.-> b2a1[\"完成全部阶段\"]:::planned\n b2a1 --> b2r1[\"显示来源、日期范围、联系人、会话和消息数\"]:::planned\n b2s -.-> b2a2[\"再次同步\"]:::planned\n b2a2 --> b2r2[\"按稳定消息身份合并，重复记录不新增\"]:::planned\n root -.-> b3[\"点击查看联系人 / 查看历史\"]:::planned\n b3 --> b3s[\"聊天整理 → 微信联系人与历史\"]:::planned\n b3s -.-> b3a0[\"搜昵称 / 备注 / 来源身份\"]:::planned\n b3a0 --> b3r0[\"同名对象分开显示；点选后查看消息\"]:::planned\n b3s -.-> b3a1[\"选择有消息会话\"]:::planned\n b3a1 --> b3r1[\"展示消息原文、方向与原始时间\"]:::planned\n b3s --> b3a2[\"选择无消息联系人\"]:::limit\n b3a2 --> b3r2[\"显示本机没有该会话历史\"]:::limit\n root -.-> b4[\"检查完整历史的覆盖范围\"]:::planned\n b4 --> b4s[\"覆盖说明与媒体状态\"]:::planned\n b4s --> b4a0[\"早期记录只在手机\"]:::limit\n b4a0 --> b4r0[\"先用微信迁移到电脑，再重新同步\"]:::limit\n b4s --> b4a1[\"图片 / 语音等原件缺失\"]:::limit\n b4a1 --> b4r1[\"标记未获取，不能宣称媒体已完整同步\"]:::limit\n root -.-> b5[\"选择联系人用于接待或任务\"]:::planned\n b5 --> b5s[\"独立确认目标与权限\"]:::planned\n b5s -.-> b5a0[\"明确加入允许名单 / 创建任务\"]:::planned\n b5a0 --> b5r0[\"才进入后续接待或计划流程\"]:::planned\n b5s -.-> b5a1[\"只做历史同步\"]:::planned\n b5a1 --> b5r1[\"不发消息、不调用模型、不增加新接待次数\"]:::planned\n classDef entry fill:#286044,color:#fff,stroke:#286044,stroke-width:2px\n classDef current fill:#fff,color:#20372a,stroke:#90ad9b,stroke-width:1.2px\n classDef planned fill:#eaf3ed,color:#20372a,stroke:#527f63,stroke-dasharray:5 4,stroke-width:1.3px\n classDef limit fill:#fff5e4,color:#6c4a1d,stroke:#bb975b,stroke-width:1.2px\n"
+  }
+]

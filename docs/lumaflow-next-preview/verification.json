@@ -1,0 +1,276 @@
+{
+  "checkedAt": "2026-11-12T01:26:33.482Z",
+  "status": "PASS",
+  "checks": [
+    {
+      "variant": "a",
+      "check": "全部 10 个页面可点击导航",
+      "pass": true
+    },
+    {
+      "variant": "a",
+      "check": "未检测账号时阻止开始",
+      "pass": true
+    },
+    {
+      "variant": "a",
+      "check": "未登录账号给出失败原因",
+      "pass": true
+    },
+    {
+      "variant": "a",
+      "check": "空间不足异常分支",
+      "pass": true
+    },
+    {
+      "variant": "a",
+      "check": "同步可以取消",
+      "pass": true
+    },
+    {
+      "variant": "a",
+      "check": "全量同步完成并展示结果",
+      "pass": true
+    },
+    {
+      "variant": "a",
+      "check": "重复同步合并去重",
+      "pass": true
+    },
+    {
+      "variant": "a",
+      "check": "同名联系人按来源身份分列",
+      "pass": true
+    },
+    {
+      "variant": "a",
+      "check": "无历史联系人空状态",
+      "pass": true
+    },
+    {
+      "variant": "a",
+      "check": "媒体原件状态明确",
+      "pass": true
+    },
+    {
+      "variant": "a",
+      "check": "选择身份建任务、校验、暂停恢复删除",
+      "pass": true
+    },
+    {
+      "variant": "a",
+      "check": "记忆确认和失效分支",
+      "pass": true
+    },
+    {
+      "variant": "a",
+      "check": "知识库记忆入口指向同一管理页，状态保留",
+      "pass": true
+    },
+    {
+      "variant": "a",
+      "check": "从同步通讯录选择并保存明确接待身份",
+      "pass": true
+    },
+    {
+      "variant": "a",
+      "check": "回复测试有可见结果",
+      "pass": true
+    },
+    {
+      "variant": "a",
+      "check": "980px 布局无整页横向溢出，底部操作可达",
+      "pass": true
+    },
+    {
+      "variant": "a",
+      "check": "375px 布局无整页横向溢出，底部操作可达",
+      "pass": true
+    },
+    {
+      "variant": "b",
+      "check": "全部 10 个页面可点击导航",
+      "pass": true
+    },
+    {
+      "variant": "b",
+      "check": "未检测账号时阻止开始",
+      "pass": true
+    },
+    {
+      "variant": "b",
+      "check": "未登录账号给出失败原因",
+      "pass": true
+    },
+    {
+      "variant": "b",
+      "check": "空间不足异常分支",
+      "pass": true
+    },
+    {
+      "variant": "b",
+      "check": "同步可以取消",
+      "pass": true
+    },
+    {
+      "variant": "b",
+      "check": "全量同步完成并展示结果",
+      "pass": true
+    },
+    {
+      "variant": "b",
+      "check": "重复同步合并去重",
+      "pass": true
+    },
+    {
+      "variant": "b",
+      "check": "同名联系人按来源身份分列",
+      "pass": true
+    },
+    {
+      "variant": "b",
+      "check": "无历史联系人空状态",
+      "pass": true
+    },
+    {
+      "variant": "b",
+      "check": "媒体原件状态明确",
+      "pass": true
+    },
+    {
+      "variant": "b",
+      "check": "选择身份建任务、校验、暂停恢复删除",
+      "pass": true
+    },
+    {
+      "variant": "b",
+      "check": "记忆确认和失效分支",
+      "pass": true
+    },
+    {
+      "variant": "b",
+      "check": "知识库记忆入口指向同一管理页，状态保留",
+      "pass": true
+    },
+    {
+      "variant": "b",
+      "check": "从同步通讯录选择并保存明确接待身份",
+      "pass": true
+    },
+    {
+      "variant": "b",
+      "check": "回复测试有可见结果",
+      "pass": true
+    },
+    {
+      "variant": "b",
+      "check": "980px 布局无整页横向溢出，底部操作可达",
+      "pass": true
+    },
+    {
+      "variant": "b",
+      "check": "375px 布局无整页横向溢出，底部操作可达",
+      "pass": true
+    },
+    {
+      "variant": "c",
+      "check": "全部 10 个页面可点击导航",
+      "pass": true
+    },
+    {
+      "variant": "c",
+      "check": "未检测账号时阻止开始",
+      "pass": true
+    },
+    {
+      "variant": "c",
+      "check": "未登录账号给出失败原因",
+      "pass": true
+    },
+    {
+      "variant": "c",
+      "check": "空间不足异常分支",
+      "pass": true
+    },
+    {
+      "variant": "c",
+      "check": "同步可以取消",
+      "pass": true
+    },
+    {
+      "variant": "c",
+      "check": "全量同步完成并展示结果",
+      "pass": true
+    },
+    {
+      "variant": "c",
+      "check": "重复同步合并去重",
+      "pass": true
+    },
+    {
+      "variant": "c",
+      "check": "同名联系人按来源身份分列",
+      "pass": true
+    },
+    {
+      "variant": "c",
+      "check": "无历史联系人空状态",
+      "pass": true
+    },
+    {
+      "variant": "c",
+      "check": "媒体原件状态明确",
+      "pass": true
+    },
+    {
+      "variant": "c",
+      "check": "选择身份建任务、校验、暂停恢复删除",
+      "pass": true
+    },
+    {
+      "variant": "c",
+      "check": "记忆确认和失效分支",
+      "pass": true
+    },
+    {
+      "variant": "c",
+      "check": "知识库记忆入口指向同一管理页，状态保留",
+      "pass": true
+    },
+    {
+      "variant": "c",
+      "check": "从同步通讯录选择并保存明确接待身份",
+      "pass": true
+    },
+    {
+      "variant": "c",
+      "check": "回复测试有可见结果",
+      "pass": true
+    },
+    {
+      "variant": "c",
+      "check": "980px 布局无整页横向溢出，底部操作可达",
+      "pass": true
+    },
+    {
+      "variant": "c",
+      "check": "375px 布局无整页横向溢出，底部操作可达",
+      "pass": true
+    },
+    {
+      "variant": "viewer",
+      "check": "12 张功能图与缩放按钮正常",
+      "pass": true
+    },
+    {
+      "variant": "viewer",
+      "check": "375px 查看器无整页横向溢出",
+      "pass": true
+    }
+  ],
+  "consoleErrors": [],
+  "externalRequests": [],
+  "usesSyntheticData": true,
+  "installedApplicationUpdated": false,
+  "productionServiceRestarted": false
+}

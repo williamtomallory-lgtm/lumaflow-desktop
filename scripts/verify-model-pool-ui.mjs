@@ -37,9 +37,19 @@ try {
   await page.reload();
   await page.waitForFunction(() => document.querySelector('#pool-switch').checked);
   assert.equal(await page.locator('.model-pool-row').filter({ hasText: '合成自定义连接' }).count(), 1);
+  await page.getByLabel('测试连接', { exact: true }).selectOption(provider.id);
+  assert(await page.locator('#vision-test').isDisabled());
+  let tested;
+  await page.route('**/local/providers/inference-test', async route => {
+    tested = route.request().postDataJSON();
+    await route.fulfill({ json: { status: true, data: { verified: true, model: provider.model, output: 'LUMAFLOW_OK', message: '文字回复测试通过' } } });
+  });
+  await page.getByRole('button', { name: '文字测试', exact: true }).click();
+  await page.locator('#test-result').getByText('文字回复测试通过').waitFor();
+  assert.deepEqual(tested, { providerId: provider.id, mode: 'text' });
   assert(!await page.locator('body').innerText().then(text => text.includes('synthetic-ui-secret-123')));
   assert.deepEqual(errors, []);
-  Object.assign(report, { status: 'PASS', checks: ['custom API saved through real settings controls', 'key retained without returning to form', 'explicit pool membership persisted', 'text-only capability persisted', 'pool enabled and restored after reload'] });
+  Object.assign(report, { status: 'PASS', checks: ['custom API saved through real settings controls', 'key retained without returning to form', 'explicit pool membership persisted', 'text-only capability persisted', 'pool enabled and restored after reload', 'test targets the selected connection and disables unsupported image input'] });
 } catch (error) { report.error = error.stack; process.exitCode = 1; }
 finally {
   await browser?.close(); service.server.closeAllConnections(); await new Promise(resolve => service.server.close(resolve));

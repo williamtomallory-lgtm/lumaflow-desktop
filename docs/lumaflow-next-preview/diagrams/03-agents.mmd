@@ -1,0 +1,40 @@
+flowchart LR
+ root["Agent<br/>功能点击分支"]:::entry
+ root --> b0["点击 Agent 列表"]:::current
+ b0 --> b0s["当前 Agent 详情"]:::current
+ b0s --> b0a0["选择一个 Agent"]:::current
+ b0a0 --> b0r0["切换角色、指令与绑定资料"]:::current
+ root --> b1["点击新建 / 编辑"]:::current
+ b1 --> b1s["Agent 表单"]:::current
+ b1s --> b1a0["填写名称与指令 → 保存"]:::current
+ b1a0 --> b1r0["校验后更新列表与当前配置"]:::current
+ b1s --> b1a1["取消"]:::current
+ b1a1 --> b1r1["退出编辑，不保存本次修改"]:::current
+ root --> b2["点击复制 / 删除"]:::current
+ b2 --> b2s["副本表单或删除确认"]:::current
+ b2s --> b2a0["确认复制"]:::current
+ b2a0 --> b2r0["创建独立副本"]:::current
+ b2s --> b2a1["确认删除 / 取消"]:::current
+ b2a1 --> b2r1["删除所选配置或返回"]:::current
+ root --> b3["点击知识 / 资源"]:::current
+ b3 --> b3s["该 Agent 的知识与素材"]:::current
+ b3s --> b3a0["管理绑定资料"]:::current
+ b3a0 --> b3r0["进入知识库，查看索引与内容"]:::current
+ root --> b4["点击示教 / 录制"]:::current
+ b4 --> b4s["示教录制与分析面板"]:::current
+ b4s --> b4a0["开始 → 停止 → 分析"]:::current
+ b4a0 --> b4r0["生成可审阅的操作参考"]:::current
+ b4s --> b4a1["确认可用后保存"]:::current
+ b4a1 --> b4r1["保存为该 Agent 的示教参考"]:::current
+ root -.-> b5["新增：绑定接待流程"]:::planned
+ b5 --> b5s["SOP 选择与节点职责"]:::planned
+ b5s -.-> b5a0["选择流程与负责节点"]:::planned
+ b5a0 --> b5r0["保存角色分工；可去流程页试运行"]:::planned
+ root -.-> b6["新增：工具与发送权限"]:::planned
+ b6 --> b6s["权限选择与说明"]:::planned
+ b6s -.-> b6a0["仅草稿 / 人工确认 / 受控自动"]:::planned
+ b6a0 --> b6r0["保存权限；执行时再次检查接管状态"]:::planned
+ classDef entry fill:#286044,color:#fff,stroke:#286044,stroke-width:2px
+ classDef current fill:#fff,color:#20372a,stroke:#90ad9b,stroke-width:1.2px
+ classDef planned fill:#eaf3ed,color:#20372a,stroke:#527f63,stroke-dasharray:5 4,stroke-width:1.3px
+ classDef limit fill:#fff5e4,color:#6c4a1d,stroke:#bb975b,stroke-width:1.2px

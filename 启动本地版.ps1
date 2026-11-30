@@ -11,6 +11,13 @@ if (-not $localNode) {
 }
 if (-not (Test-Path -LiteralPath $localNode)) { throw '请安装 Node.js 24，或通过 LUMAFLOW_NODE 设置 Node 路径。' }
 $localServerUrl = 'http://127.0.0.1:18745/local/health'
+if (Test-Path -LiteralPath (Join-Path $localAppRoot '.local-data\our-free-model\source\packages\standalone\service.mjs')) {
+    $ofmScript = Join-Path $localAppRoot 'scripts\our-free-model.mjs'
+    & $localNode $ofmScript status 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        Start-Process -FilePath $localNode -ArgumentList @('"' + $ofmScript + '"', 'start') -WorkingDirectory $localAppRoot -WindowStyle Hidden -RedirectStandardOutput (Join-Path $localAppRoot 'logs\our-free-model-output.log') -RedirectStandardError (Join-Path $localAppRoot 'logs\our-free-model-error.log') | Out-Null
+    }
+}
 & (Join-Path $localAppRoot '启动免费模型网关.ps1')
 $localServerRunning = $false
 try {

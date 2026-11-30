@@ -5,7 +5,7 @@ import { defaultWechatBlacklist } from './reception-defaults.mjs';
 import {randomUUID} from 'node:crypto';
 import {createRuntimeJournal} from './runtime-journal.mjs';
 const fail = message => Object.assign(new Error(message),{statusCode:400});
-export function createReceptionService({store, generate=handleReply}) {
+export function createReceptionService({store, generate=handleReply, findLighting}) {
   let previewRunning=false;
   const journal=createRuntimeJournal(store.dataDirectory);
   return { async handle({pathname,method,body={},signal}) {
@@ -47,10 +47,11 @@ export function createReceptionService({store, generate=handleReply}) {
       const mentioned=hasSelfMention(message,[...(rule.self_names||[]),...(rule.group_self_names||[])]);
       const eligible=eligibleUnread([{title:name,title_complete:true,chat_type:type,unread:true,mentioned_self:mentioned,mention_text:message}],rule).length>0;
       if(type==='group'&&!mentioned)return {simulated:true,dispatched:false,eligible:false,decision:'no_reply',reply:'这条群消息没有 @ 本账号，实际托管会保持当前会话，不切换也不回复。',sources:[],elapsed_ms:0};
-      const knowledge=store.searchKnowledge(agent.id,message,4,{customerContext:name}),started=Date.now();previewRunning=true;
+      const started=Date.now();previewRunning=true;
       try {
-        const result=await generate({requestBody:{local_context:{conversation_title:name,operation_mode:'assisted'},messages:[{role:'user',content:JSON.stringify({conversation:name,message,chat_type:type,preview:true})}]},platform:'wechat',agent:{...agent,reply_policy:replyPolicy({...agent.reply_policy,company_name:agent.reply_policy?.company_name||state.profile.company_name})},rule:{...rule,reply_mode:'all'},knowledge,resources:state.resources.filter(x=>x.agent_id===agent.id&&x.purpose==='agent'),config:{...state.config,provider},signal});
-        return {simulated:true,dispatched:false,eligible,decision:result.local_decision.decision,reply:(result.local_decision.contents||[]).filter(x=>x.type==='text').map(x=>x.text).join('\n'),attachments:(result.local_decision.contents||[]).filter(x=>x.type!=='text').map(x=>({type:x.type,name:x.filename})),sources:knowledge.map(x=>({name:x.file_name,source:x.source_locator})),elapsed_ms:Date.now()-started,model:result.model};
+        const result=await generate({requestBody:{local_context:{conversation_title:name,operation_mode:'assisted'},messages:[{role:'user',content:JSON.stringify({conversation:name,message,chat_type:type,preview:true})}]},customerMessage:message,platform:'wechat',agent:{...agent,reply_policy:replyPolicy({...agent.reply_policy,company_name:agent.reply_policy?.company_name||state.profile.company_name})},rule:{...rule,reply_mode:'all'},retrieveKnowledge:query=>store.searchKnowledge(agent.id,query,4,{customerContext:name}),recommendLighting:findLighting ? plan=>findLighting(agent.id,plan,name) : undefined,resources:state.resources.filter(x=>x.agent_id===agent.id&&x.purpose==='agent'),config:state.config,signal});
+        const sources = result.local_retrieval?.sources || [];
+        return {simulated:true,dispatched:false,eligible,decision:result.local_decision.decision,reply:(result.local_decision.contents||[]).filter(x=>x.type==='text').map(x=>x.text).join('\n'),attachments:(result.local_decision.contents||[]).filter(x=>x.type!=='text').map(x=>({type:x.type,name:x.filename})),sources,elapsed_ms:Date.now()-started,model:result.model};
       }finally{previewRunning=false;}
     }
     throw Object.assign(fail('接待接口不存在。'),{statusCode:404});

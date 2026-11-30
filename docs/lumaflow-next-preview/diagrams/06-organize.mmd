@@ -1,0 +1,40 @@
+flowchart LR
+ root["聊天整理<br/>功能点击分支"]:::entry
+ root --> b0["点击接待记录"]:::current
+ b0 --> b0s["当前已有的接待记录列表"]:::current
+ b0s --> b0a0["筛选 / 查看一条记录"]:::current
+ b0a0 --> b0r0["展开来信、回复与处理情况"]:::current
+ root --> b1["点击导入整理"]:::current
+ b1 --> b1s["输入或导入聊天内容"]:::current
+ b1s --> b1a0["预览 → 生成整理"]:::current
+ b1a0 --> b1r0["显示需求、待核实事项与下一步"]:::current
+ b1s --> b1a1["输入为空或读取失败"]:::current
+ b1a1 --> b1r1["显示原因，返回修改"]:::current
+ root -.-> b2["新增：微信联系人与历史"]:::planned
+ b2 --> b2s["独立历史归档页签"]:::planned
+ b2s -.-> b2a0["未同步 → 前往同步"]:::planned
+ b2a0 --> b2r0["打开平台设置的数据同步"]:::planned
+ b2s -.-> b2a1["已同步 → 全部联系人 / 有消息会话"]:::planned
+ b2a1 --> b2r1["显示来源账号与可搜索的列表"]:::planned
+ root -.-> b3["新增：点选历史联系人"]:::planned
+ b3 --> b3s["身份标识与消息时间线"]:::planned
+ b3s -.-> b3a0["同名联系人"]:::planned
+ b3a0 --> b3r0["按来源身份分列，不凭名字合并"]:::planned
+ b3s -.-> b3a1["有历史记录"]:::planned
+ b3a1 --> b3r1["展示原始时间、方向与消息内容"]:::planned
+ b3s --> b3a2["没有历史 / 媒体无原件"]:::limit
+ b3a2 --> b3r2["明确显示无记录或原件未获取"]:::limit
+ root -.-> b4["新增：加入待建任务对象"]:::planned
+ b4 --> b4s["任务页的新建表单"]:::planned
+ b4s -.-> b4a0["核对账号、对象、内容、时间"]:::planned
+ b4a0 --> b4r0["保存明确计划；历史不触发自动回复"]:::planned
+ root -.-> b5["新增：客户记忆"]:::planned
+ b5 --> b5s["待确认、已确认、已失效列表"]:::planned
+ b5s -.-> b5a0["查看来源 → 确认"]:::planned
+ b5a0 --> b5r0["保留出处后用于后续接待"]:::planned
+ b5s -.-> b5a1["标记失效 / 删除"]:::planned
+ b5a1 --> b5r1["停止后续使用，原始消息保留"]:::planned
+ classDef entry fill:#286044,color:#fff,stroke:#286044,stroke-width:2px
+ classDef current fill:#fff,color:#20372a,stroke:#90ad9b,stroke-width:1.2px
+ classDef planned fill:#eaf3ed,color:#20372a,stroke:#527f63,stroke-dasharray:5 4,stroke-width:1.3px
+ classDef limit fill:#fff5e4,color:#6c4a1d,stroke:#bb975b,stroke-width:1.2px

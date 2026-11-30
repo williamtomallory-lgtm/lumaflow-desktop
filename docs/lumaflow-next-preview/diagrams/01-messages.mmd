@@ -1,0 +1,44 @@
+flowchart LR
+ root["消息与回复<br/>功能点击分支"]:::entry
+ root --> b0["点击主对话 / 搜索对话"]:::current
+ b0 --> b0s["对话列表与当前聊天"]:::current
+ b0s --> b0a0["选中一项"]:::current
+ b0a0 --> b0r0["查看该对话消息与处理状态"]:::current
+ b0s --> b0a1["没有匹配"]:::current
+ b0a1 --> b0r1["显示空结果，修改搜索词"]:::current
+ root --> b1["点击其他对话 ＋"]:::current
+ b1 --> b1s["新建侧对话"]:::current
+ b1s --> b1a0["输入内容并提交"]:::current
+ b1a0 --> b1r0["打开独立侧对话，保留主对话"]:::current
+ root --> b2["点击启动 / 停止"]:::current
+ b2 --> b2s["接待状态与微信可用性检查"]:::current
+ b2s --> b2a0["条件通过"]:::current
+ b2a0 --> b2r0["开始监听；停止后不再接收新处理"]:::current
+ b2s --> b2a1["窗口或模型不可用"]:::current
+ b2a1 --> b2r1["显示原因，保持未启动"]:::current
+ root --> b3["点击模式下拉"]:::current
+ b3 --> b3s["回复模式选择"]:::current
+ b3s --> b3a0["选择 Agent 接管等模式"]:::current
+ b3a0 --> b3r0["更新当前回复方式"]:::current
+ root --> b4["点击消息输入与回复"]:::current
+ b4 --> b4s["编辑框 / 回复预览"]:::current
+ b4s --> b4a0["确认当前内容"]:::current
+ b4a0 --> b4r0["进入本地发送流程，显示处理结果"]:::current
+ b4s -.-> b4a1["新增：失败或结果不明"]:::planned
+ b4a1 --> b4r1["显示异常，进入人工核对"]:::planned
+ root -.-> b5["新增：人工接管 / 交回 Agent"]:::planned
+ b5 --> b5s["接管确认与当前负责人"]:::planned
+ b5s -.-> b5a0["确认接管"]:::planned
+ b5a0 --> b5r0["暂停 Agent 的发送资格，保留草稿"]:::planned
+ b5s -.-> b5a1["确认交回"]:::planned
+ b5a1 --> b5r1["恢复 Agent 处理，重新检查发送条件"]:::planned
+ root -.-> b6["新增：草稿依据 / 处理轨迹"]:::planned
+ b6 --> b6s["引用来源与本轮处理详情"]:::planned
+ b6s -.-> b6a0["查看引用"]:::planned
+ b6a0 --> b6r0["打开对应知识或原始片段"]:::planned
+ b6s -.-> b6a1["核对不明结果"]:::planned
+ b6a1 --> b6r1["只核对已有记录，不自动重发"]:::planned
+ classDef entry fill:#286044,color:#fff,stroke:#286044,stroke-width:2px
+ classDef current fill:#fff,color:#20372a,stroke:#90ad9b,stroke-width:1.2px
+ classDef planned fill:#eaf3ed,color:#20372a,stroke:#527f63,stroke-dasharray:5 4,stroke-width:1.3px
+ classDef limit fill:#fff5e4,color:#6c4a1d,stroke:#bb975b,stroke-width:1.2px

@@ -1,0 +1,18 @@
+{
+  "status": "passed",
+  "checked_at": "2026-11-11T23:59:25.849Z",
+  "title": "LumaFlow 1.0.2 · StaffDeck接入评审",
+  "rows": 20,
+  "sources": 40,
+  "missingAnchors": [],
+  "text": 11590,
+  "bodyOverflow": false,
+  "narrow": {
+    "bodyOverflow": false,
+    "tableScrolls": true
+  },
+  "contract_states": 8,
+  "contract_endpoints": 7,
+  "production_changes": false,
+  "real_messages_sent": false
+}

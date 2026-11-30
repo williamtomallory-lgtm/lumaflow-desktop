@@ -11,9 +11,28 @@ export function createInboxService({ store }) {
   const { state } = store;
   let index;
   let lastCleanup;
-  function cleanup(options={}){const result=deduplicateLegacyMessages(store,options);if(!options.dryRun&&(!lastCleanup||result.removedIncoming))lastCleanup={...result,automatic:true,cleanedAt:Date.now()/1000};return result;}
+  let cleanupTimer;
+  function cleanup(options = {}) {
+    if (!options.dryRun) {
+      clearTimeout(cleanupTimer);
+      cleanupTimer = undefined;
+    }
+    const result = deduplicateLegacyMessages(store, options);
+    if (!options.dryRun && (!lastCleanup || result.removedIncoming)) {
+      lastCleanup = { ...result, automatic: true, cleanedAt: Date.now() / 1000 };
+    }
+    return result;
+  }
+  function flushCleanup() {
+    if (!cleanupTimer) return;
+    try { cleanup(); } catch {}
+  }
+  function scheduleCleanup() {
+    cleanupTimer ??= setTimeout(flushCleanup, 250).unref();
+  }
   cleanup();
   function conversations() {
+    flushCleanup();
     const rows = new Map(), receipts = new Map();
     const visible = record => (!historyPartHidden(state,record,'incoming') && clean(record.incoming_summary,8000)) || (!historyPartHidden(state,record,'reply') && clean(record.draft_text,8000));
     const eligible = (state.requests || []).filter(record => !record.error && clean(record.conversation_title) && visible(record) && ['wechat', 'wecom', 'qq', 'whatsapp'].includes(record.platform) && (record.model_request_id || record.id));
@@ -42,9 +61,10 @@ export function createInboxService({ store }) {
     return [...rows.values()].map(({duplicateKey,...row}) => ({ ...row,possibleDuplicateCount:duplicates.get(duplicateKey)-1,mergedSources:(state.conversationMergeHistory||[]).filter(x=>x.targetId===row.id).reduce((sum,x)=>sum+x.sourceIds.length-1,0),senderNames: [...row.senderNames].slice(-20), records: [...row.records.values()].sort((a,b) => a.orderAt - b.orderAt) })).sort((a,b) => b.updatedAt - a.updatedAt);
   }
   const summary = row => { const { records, ...result } = row; return { ...result, recordCount: records.length, deleteVersion: createHash('sha256').update(JSON.stringify({records:records.map(item=>item.id).sort(),title:row.title,kind:row.kind,account:row.accountLabel,customer:row.customerName})).digest('hex') }; };
-  return { conversations, cleanup, handle({ pathname, method, query, body = {} }) {
-    if(pathname==='/local/inbox/deduplicate'&&method==='GET')return lastCleanup;
+  return { conversations, cleanup, scheduleCleanup, flushCleanup, handle({ pathname, method, query, body = {} }) {
     if(pathname==='/local/inbox/deduplicate'&&method==='POST')return cleanup({dryRun:body.dryRun===true});
+    flushCleanup();
+    if(pathname==='/local/inbox/deduplicate'&&method==='GET')return lastCleanup;
     if(pathname==='/local/inbox/message'&&method==='DELETE')return deleteHistoryMessage(store,body);
     if(pathname==='/local/inbox/days'&&method==='GET')return store.messageHistoryStatus();
     const all = conversations();

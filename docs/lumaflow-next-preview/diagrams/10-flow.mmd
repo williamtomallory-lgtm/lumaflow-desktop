@@ -1,0 +1,32 @@
+flowchart LR
+ root["新增页：流程编排<br/>功能点击分支"]:::entry
+ root -.-> b0["新增：流程列表 / 新建"]:::planned
+ b0 --> b0s["流程名称与节点画布"]:::planned
+ b0s -.-> b0a0["选择已有流程 / 新建"]:::planned
+ b0a0 --> b0r0["打开可编辑的节点与执行顺序"]:::planned
+ root -.-> b1["新增：点击一个节点"]:::planned
+ b1 --> b1s["节点职责与配置面板"]:::planned
+ b1s -.-> b1a0["选择 Agent、知识、工具"]:::planned
+ b1a0 --> b1r0["限定当前节点可以使用的资源"]:::planned
+ b1s -.-> b1a1["选择仅草稿或人工确认"]:::planned
+ b1a1 --> b1r1["保存该节点执行条件"]:::planned
+ root -.-> b2["新增：试运行"]:::planned
+ b2 --> b2s["输入演示来信，显示逐步结果"]:::planned
+ b2s -.-> b2a0["身份 → 范围 → 意图 → 检索 → 草稿"]:::planned
+ b2a0 --> b2r0["每一步展示输入依据与处理结果"]:::planned
+ b2s -.-> b2a1["走到人工确认节点"]:::planned
+ b2a1 --> b2r1["暂停并打开回复草稿，等待确认"]:::planned
+ b2s -.-> b2a2["停止 / 重置"]:::planned
+ b2a2 --> b2r2["终止本次模拟，保留演示轨迹"]:::planned
+ root -.-> b3["新增：人工确认后的分支"]:::planned
+ b3 --> b3s["执行前再次检查"]:::planned
+ b3s -.-> b3a0["权限允许且未接管"]:::planned
+ b3a0 --> b3r0["执行一次并记录本地结果"]:::planned
+ b3s -.-> b3a1["人工已接管 / 权限不足"]:::planned
+ b3a1 --> b3r1["阻止 Agent 发送，交给人工"]:::planned
+ b3s -.-> b3a2["结果不明"]:::planned
+ b3a2 --> b3r2["转需处理；禁止自动重复发送"]:::planned
+ classDef entry fill:#286044,color:#fff,stroke:#286044,stroke-width:2px
+ classDef current fill:#fff,color:#20372a,stroke:#90ad9b,stroke-width:1.2px
+ classDef planned fill:#eaf3ed,color:#20372a,stroke:#527f63,stroke-dasharray:5 4,stroke-width:1.3px
+ classDef limit fill:#fff5e4,color:#6c4a1d,stroke:#bb975b,stroke-width:1.2px

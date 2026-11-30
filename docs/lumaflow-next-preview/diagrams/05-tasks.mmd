@@ -1,0 +1,38 @@
+flowchart LR
+ root["任务<br/>功能点击分支"]:::entry
+ root --> b0["点击新建任务"]:::current
+ b0 --> b0s["任务编辑弹窗"]:::current
+ b0s --> b0a0["填写名称、对象与内容"]:::current
+ b0a0 --> b0r0["预览将发送的内容与对象"]:::current
+ b0s --> b0a1["单次 / 每天 / 工作日 / 自选星期"]:::current
+ b0a1 --> b0r1["显示时区与下次执行时间"]:::current
+ b0s --> b0a2["确认保存"]:::current
+ b0a2 --> b0r2["加入计划列表，等待到时检查"]:::current
+ root --> b1["点击已有任务"]:::current
+ b1 --> b1s["任务详情与执行记录"]:::current
+ b1s --> b1a0["查看计划与结果"]:::current
+ b1a0 --> b1r0["查看对象、内容、下次执行及历史"]:::current
+ b1s --> b1a1["暂停 / 恢复"]:::current
+ b1a1 --> b1r1["改变计划是否继续调度"]:::current
+ b1s --> b1a2["删除 → 确认 / 取消"]:::current
+ b1a2 --> b1r2["删除计划或返回列表"]:::current
+ root --> b2["任务到期"]:::current
+ b2 --> b2s["账号、对象与发送条件检查"]:::current
+ b2s --> b2a0["条件通过"]:::current
+ b2a0 --> b2r0["执行并记录本地发送结果"]:::current
+ b2s --> b2a1["条件不满足"]:::current
+ b2a1 --> b2r1["显示失败或待处理，不显示成功"]:::current
+ root -.-> b3["新增：从已同步通讯录选择"]:::planned
+ b3 --> b3s["可搜索的身份列表"]:::planned
+ b3s -.-> b3a0["勾选 → 核对来源账号和身份"]:::planned
+ b3a0 --> b3r0["带入任务表单；不自动创建或发送"]:::planned
+ root -.-> b4["新增：待确认 / 执行中 / 需处理 / 已完成"]:::planned
+ b4 --> b4s["处理队列与任务详情"]:::planned
+ b4s -.-> b4a0["接手 / 交回 / 撤销待发"]:::planned
+ b4a0 --> b4r0["更新负责人或撤销状态，保留原记录"]:::planned
+ b4s -.-> b4a1["结果不明 → 核对"]:::planned
+ b4a1 --> b4r1["进入人工核查；禁止自动重发"]:::planned
+ classDef entry fill:#286044,color:#fff,stroke:#286044,stroke-width:2px
+ classDef current fill:#fff,color:#20372a,stroke:#90ad9b,stroke-width:1.2px
+ classDef planned fill:#eaf3ed,color:#20372a,stroke:#527f63,stroke-dasharray:5 4,stroke-width:1.3px
+ classDef limit fill:#fff5e4,color:#6c4a1d,stroke:#bb975b,stroke-width:1.2px

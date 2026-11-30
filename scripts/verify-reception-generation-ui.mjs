@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { randomUUID } from 'node:crypto';
 import { createLocalServer } from '../server/app-server.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -9,16 +10,27 @@ const require = createRequire(import.meta.url);
 const { _electron } = require(require.resolve('playwright-core', { paths: [root, path.resolve(root, '../rea-runtime')] }));
 const directory = await fs.mkdtemp(path.join(root, 'verification/reception-generation-'));
 const profile = path.join(directory, 'profile');
-const service = createLocalServer({ dataDirectory: path.join(directory, 'api'), port: 0 });
+let publishDraft, finishDraft;
+const draftStarted = new Promise(resolve => { publishDraft = resolve; });
+const draftFinished = new Promise(resolve => { finishDraft = resolve; });
+const service = createLocalServer({
+  dataDirectory: path.join(directory, 'api'), port: 0,
+  async replyHandler({ onPreview }) {
+    publishDraft(onPreview);
+    await draftFinished;
+    return { local_decision: { decision: 'reply', conversation: '合成客户', incoming_summary: '合成来信', contents: [{ type: 'text', text: freshReplyText }] } };
+  },
+});
 const report = { status: 'FAIL', syntheticOnly: true, realMessagesSent: 0, checks: [] };
 let app;
+const errors = [];
 
 const freshReplyText = '您好，这款新中式灯具适合客厅使用，我可以再按空间大小和色温帮您细化推荐。';
-const baseTimelineEntry = { id: 'synthetic-generation-entry', conversation: '小号', incomingMessage: '想问一下，这个新中式灯具适合客厅吗？', contents: [{ kind: 'text', text: freshReplyText }], status: 'generating' };
+const baseTimelineEntry = { id: 'synthetic-generation-entry', conversation: '合成客户', incomingMessage: '想问一下，这个新中式灯具适合客厅吗？', contents: [{ kind: 'text', text: freshReplyText }], status: 'generating' };
 const entryFor = status => ({ ...baseTimelineEntry, status, createdAt: new Date().toISOString() });
 const runtimeState = (phase, overrides = {}) => ({
   platform: 'wechat', isRunning: phase !== 'starting', phase, operationMode: 'agent', generatedReply: '—', pendingReplyAvailable: false,
-  isConfirmingReply: false, errorMessage: '', noticeMessage: '', noticeAt: 0, proactiveTaskStatus: 'idle', currentConversation: '小号', latestIncomingMessage: baseTimelineEntry.incomingMessage, timeline: [entryFor('generating')], composerContents: [], whatsAppWorkspace: null, ...overrides
+  isConfirmingReply: false, errorMessage: '', noticeMessage: '', noticeAt: 0, proactiveTaskStatus: 'idle', currentConversation: '合成客户', latestIncomingMessage: baseTimelineEntry.incomingMessage, timeline: [entryFor('generating')], composerContents: [], whatsAppWorkspace: null, ...overrides
 });
 
 try {
@@ -34,28 +46,18 @@ try {
   app = await _electron.launch({ executablePath: path.join(root, 'app/LumaFlow.exe'), env, timeout: 30000 });
   const page = await app.firstWindow();
   page.setDefaultTimeout(12000);
-  const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.getByText('消息与回复', { exact: true }).first().waitFor();
   await page.waitForTimeout(500);
 
-  const dispatchRuntimeState = state => page.evaluate(next => {
-    const timeline = document.querySelector('.timeline');
-    const fiberKey = timeline && Object.keys(timeline).find(key => key.startsWith('__reactFiber$'));
-    let fiber = fiberKey ? timeline[fiberKey] : null;
-    while (fiber && (fiber.type?.name || fiber.elementType?.name) !== 'RuntimeChat') fiber = fiber.return;
-    if (!fiber) throw new Error('未找到 RuntimeChat React fiber，未注入合成状态。');
-    let hook = fiber.memoizedState, matches = 0;
-    while (hook) {
-      if (hook.memoizedState && typeof hook.memoizedState === 'object' && Array.isArray(hook.memoizedState.timeline) && typeof hook.queue?.dispatch === 'function') {
-        hook.queue.dispatch(next);
-        matches++;
-      }
-      hook = hook.next;
-    }
-    if (matches !== 1) throw new Error('RuntimeChat state hook 数量异常：' + matches);
-    return matches;
-  }, state);
+  const actual = await page.evaluate(() => window.lumaflow.getState());
+  await app.evaluate(({ BrowserWindow }) => {
+    const contents = BrowserWindow.getAllWindows()[0].webContents;
+    const send = contents.send.bind(contents);
+    contents.send = (channel, ...args) => channel === 'runtime:state' ? undefined : send(channel, ...args);
+    globalThis.publishTestRuntime = state => send('runtime:state', state);
+  });
+  const dispatchRuntimeState = state => app.evaluate((_, next) => globalThis.publishTestRuntime(next), { ...actual, ...state });
   const status = page.locator('.timeline .lf-agent-generation-status');
   const timeline = page.locator('.timeline .exchange-card');
   const prior = { ...entryFor('skipped'), contents: [], createdAt: new Date(Date.now()-60000).toISOString() };
@@ -119,21 +121,28 @@ try {
   report.checks.push('System and application reduced-motion settings preserve phase text and stop the loop');
 
   const text = freshReplyText.repeat(6);
-  await page.evaluate(() => {
-    window.revealSamples=[];
-    window.revealObserver=new MutationObserver(()=>{
-      const content=document.querySelector('[data-message-id="fresh-reply"] .lf-reply-content');
-      if(content)window.revealSamples.push(content.innerText.length);
-    });
-    window.revealObserver.observe(document.querySelector('.timeline'),{subtree:true,childList:true,characterData:true});
+  const requestId = 'yj_' + randomUUID();
+  const decision = fetch(env.LUMAFLOW_TEST_SERVER + '/client/yijian/reply/responses?platform=wechat', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer ' + service.store.token, 'x-yijian-client-request-id': requestId },
+    body: JSON.stringify({ messages: [{ role: 'user', content: '合成来信' }] }),
   });
-  await dispatchRuntimeState(runtimeState('executing',{timeline:[{...entryFor('sending'),id:'fresh-reply',contents:[{kind:'text',text}]}]}));
-  await page.waitForTimeout(1000);
-  const samples=await page.evaluate(()=>{window.revealObserver.disconnect();return window.revealSamples;});
-  assert.ok(samples.some(length=>length>0&&length<text.length),'Fresh reply did not reveal progressively');
-  assert.equal(await page.locator('[data-message-id="fresh-reply"] .reply-contents').innerText(),text);
-  assert.equal(await page.locator('.lf-reply-content.is-revealing').count(),0);
-  report.checks.push('A fresh reply reveals progressively, then displays the complete returned text without changing native sending');
+  const onPreview = await Promise.race([draftStarted, decision.then(() => assert.fail('Reply completed before the preview'))]);
+  await dispatchRuntimeState(runtimeState('deciding', { timeline: [prior], generationRequestId: requestId }));
+  const liveDraft = status.locator('.lf-live-reply');
+  onPreview('您好，这款');
+  await liveDraft.getByText('您好，这款', { exact: true }).waitFor();
+  onPreview(freshReplyText);
+  await liveDraft.getByText(freshReplyText, { exact: true }).waitFor();
+  assert.equal(await page.locator('.timeline .reply-delivery-label').count(), 0);
+  await page.screenshot({ path: path.join(root, 'verification/reception-generation-stream.png') });
+  finishDraft();
+  const completed = await (await decision).json();
+  assert.equal(completed.local_decision.contents[0].text, freshReplyText);
+  await dispatchRuntimeState(runtimeState('executing', { timeline: [{ ...entryFor('sending'), id: 'fresh-reply' }] }));
+  await page.locator('[data-message-id="fresh-reply"] .reply-contents').getByText(freshReplyText, { exact: true }).waitFor();
+  assert.equal(await liveDraft.count(), 0);
+  report.checks.push('The desktop displays two independently received draft snapshots before completion, then hands off directly to the final reply');
 
   for(const mode of ['system','application']){
     if(mode==='system')await page.emulateMedia({reducedMotion:'reduce'});
@@ -152,8 +161,10 @@ try {
   report.status = 'PASS';
 } catch (error) {
   report.error = error.message;
+  report.pageErrors = errors;
   process.exitCode = 1;
 } finally {
+  finishDraft();
   if (app) await app.close();
   if (service.server.listening) { service.server.closeAllConnections(); await new Promise(resolve => service.server.close(resolve)); }
   await fs.writeFile(path.join(root, 'verification/reception-generation-report.json'), JSON.stringify(report, null, 2));

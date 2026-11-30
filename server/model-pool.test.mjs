@@ -13,10 +13,11 @@ async function fixture(run) {
  const hits=[];
  const server=createServer(async(req,res)=>{let raw='';for await(const part of req)raw+=part;const body=JSON.parse(raw);hits.push(body.model);res.setHeader('content-type','application/json');
  if(body.model==='limited'){res.statusCode=429;res.end(JSON.stringify({error:{message:'test-secret-must-not-escape'}}));}
- else res.end(JSON.stringify({model:body.model,choices:[{message:{content:body.model==='vision'?JSON.stringify({candidates:[]}):'synthetic answer'}}]}));});
+ else if(body.model==='limited-empty'){res.statusCode=429;res.end();}
+ else res.end(JSON.stringify({model:body.model,choices:[{message:{content:body.model==='vision'?JSON.stringify({candidates:[]}):raw.includes('LUMAFLOW_OK')?'LUMAFLOW_OK':'synthetic answer'}}]}));});
  server.listen(0,'127.0.0.1');await once(server,'listening');
  const baseUrl='http://127.0.0.1:'+server.address().port+'/v1';
- const providers=['limited','good','excluded','text','vision'].map(id=>({id,name:id,model:id,baseUrl,apiKey:'test-secret-must-not-escape',supportsVision:id!=='text'}));
+ const providers=['limited','limited-empty','good','excluded','text','vision'].map(id=>({id,name:id,model:id,baseUrl,apiKey:'test-secret-must-not-escape',supportsVision:id!=='text'}));
  const config={providers,selectedProviderId:'limited',modelPool:{enabled:true,providerIds:['limited','good']}};
  try{await run(config,hits);}finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 }
@@ -32,6 +33,15 @@ test('single connection mode and explicit tests never silently use pool fallback
  await assert.rejects(generateText({prompt:'synthetic',config}),error=>error.code==='MODEL_RATE_LIMITED');assert.deepEqual(hits,['limited']);
  config.modelPool.enabled=true;
  await assert.rejects(generateText({prompt:'synthetic',config:{...config,provider:config.providers[0]}}));assert.deepEqual(hits,['limited','limited']);
+}));
+test('an empty upstream 429 still applies rate limit cooldown and uses the next member',()=>fixture(async(config,hits)=>{
+ config.selectedProviderId='limited-empty';
+ config.modelPool.providerIds=['limited-empty','good'];
+ await generateText({prompt:'synthetic',config});
+ assert.deepEqual(hits,['limited-empty','good']);
+ const limited=poolStatus(config).members.find(member=>member.id==='limited-empty');
+ assert.equal(limited.lastErrorCode,'MODEL_RATE_LIMITED');
+ assert.equal(limited.available,false);
 }));
 test('text only members never receive image input and cancellation prevents any request',()=>fixture(async(config,hits)=>{
  config.modelPool.providerIds=['text','vision'];config.selectedProviderId='text';
@@ -55,3 +65,30 @@ test('pool configuration persists without returning keys, supports old clients, 
   assert.equal(JSON.parse(await fs.readFile(path.join(directory,'local-state.json'),'utf8')).config.modelPool.providerIds[0],'custom');
  } finally { service.server.closeAllConnections();await new Promise(resolve=>service.server.close(resolve));assert.equal(path.dirname(directory),os.tmpdir());await fs.rm(directory,{recursive:true,force:true}); }
 });
+test('saved text tests appear in pool status without affecting routing or testing other members',()=>fixture(async(config,hits)=>{
+ const directory=await fs.mkdtemp(path.join(os.tmpdir(),'lumaflow-model-probe-'));
+ const app=createLocalServer({dataDirectory:directory,port:0,layaService:{status:()=>({ready:false}),stop(){}}});
+ app.store.state.config=config;
+ await app.listen();
+ const origin='http://127.0.0.1:'+app.server.address().port;
+ const headers={authorization:'Bearer '+app.store.token,'content-type':'application/json'};
+ const probe=body=>fetch(origin+'/local/providers/inference-test',{method:'POST',headers,body:JSON.stringify(body)});
+ try {
+  const reply=await probe({providerId:'good',mode:'text'});
+  assert.equal((await reply.json()).data.verified,true);
+  assert.deepEqual(hits,['good']);
+  assert.equal((await probe({providerId:'text',mode:'vision'})).status,400);
+  assert.deepEqual(hits,['good']);
+  const status=await (await fetch(origin+'/local/model-pool/status',{headers})).json();
+  const good=status.data.members.find(member=>member.id==='good');
+  assert.equal(good.requests,0);
+  assert.equal(good.lastProbe.mode,'text');
+  assert.equal(good.lastProbe.verified,true);
+  assert.equal(config.selectedProviderId,'limited');
+ } finally {
+  app.server.closeAllConnections();
+  await new Promise(resolve=>app.server.close(resolve));
+  assert.equal(path.dirname(directory),os.tmpdir());
+  await fs.rm(directory,{recursive:true,force:true});
+ }
+}));

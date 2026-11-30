@@ -60,12 +60,31 @@ export function createStore(directory = path.join(rootDirectory, 'data')) {
   }
   const messageHistory = createDailyMessageHistory(dataDirectory);
   let messageHistoryError = '';
-  const syncMessageHistory = () => { try { messageHistory.sync(state); messageHistoryError = ''; } catch { messageHistoryError = '每日消息记录暂未写入，将在下次保存时重试。'; } };
-  const save = () => {
+  let messageHistoryTimer;
+  const syncMessageHistory = () => {
+    clearTimeout(messageHistoryTimer);
+    messageHistoryTimer = undefined;
+    try {
+      messageHistory.sync(state);
+      messageHistoryError = '';
+    } catch {
+      messageHistoryError = '每日消息记录暂未写入，将在下次保存时重试。';
+    }
+  };
+  const flushMessageHistory = () => {
+    if (messageHistoryTimer) syncMessageHistory();
+  };
+  // Interactive replies commit canonical state before returning. The derived
+  // daily export can be rebuilt from that state and combined across requests.
+  const save = ({ deferMessageHistory = false } = {}) => {
     const temporary = `${statePath}.${process.pid}.${randomUUID()}.tmp`;
     writeFileSync(temporary, JSON.stringify(state, null, 2), { mode: 0o600 });
     renameSync(temporary, statePath);
-    syncMessageHistory();
+    if (deferMessageHistory) {
+      messageHistoryTimer ??= setTimeout(syncMessageHistory, 400).unref();
+    } else {
+      syncMessageHistory();
+    }
   };
   const defaultsMigrated=migrateReceptionDefaults(state);
   if (!existsSync(statePath) || interruptedTasksRecovered || defaultsMigrated) save();
@@ -101,5 +120,9 @@ export function createStore(directory = path.join(rootDirectory, 'data')) {
     };
   };
   return { state, save, nextId, hydrateAgent, listAgents, selectedAgent, searchKnowledge, report, token, tokenPath, dataDirectory, statePath,
-    messageHistoryStatus: () => ({ ...messageHistory.status(), error: messageHistoryError }), syncMessageHistory };
+    messageHistoryStatus: () => {
+      flushMessageHistory();
+      return { ...messageHistory.status(), error: messageHistoryError };
+    },
+    syncMessageHistory, flushMessageHistory };
 }

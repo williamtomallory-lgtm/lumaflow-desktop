@@ -1,9 +1,11 @@
 import release from '../release.mjs';
 import { animate, reducedMotion } from './interaction-core.mjs';
 
+import {createAssistantChat} from './assistant-chat.mjs';
 export function createUnifiedComponents(ui) {
+  const AssistantChat=createAssistantChat(ui);
   const { React, h, api, unwrap, Button, Icon, InteractionToolbar, AppearanceSettings, BackgroundTrigger, BackgroundSettings, RecognitionTrigger, WechatWindowTrigger, RuntimeLogScreenTrigger, useBackground } = ui;
-  const labels = { chat: '消息与回复', platforms: '平台设置', agents: 'Agent', knowledge: '知识库', tasks: '任务', imports: '聊天整理', reports: '运行数据', plan: '模型与 API', system: '设置' };
+  const labels = { assistantChat:'Chat', chat: '消息与回复', platforms: '平台设置', agents: 'Agent', knowledge: '知识库', tasks: '任务', imports: '聊天整理', reports: '运行数据', plan: '模型与 API', system: '设置' };
   const platforms = { wechat: '微信', wecom: '企业微信', qq: 'QQ', whatsapp: 'WhatsApp' };
   function SidebarBrand() {
     return h('div', { className: 'lf-sidebar-brand' }, h('img', { src: new URL('../lumaflow-wordmark.svg', import.meta.url).href, alt: 'LumaFlow' }), h('div', { className: 'lf-brand-caption' }, h('span', null, '微信接待工作空间'), h('span', { className: 'lf-brand-version' }, release.label)));
@@ -43,7 +45,7 @@ export function createUnifiedComponents(ui) {
       void animate(page, [{ opacity: .65 }, { opacity: 1 }], 150);
       if (focusRequested.current) { focusRequested.current = false; const saved = focus.current.get(section), target = saved?.isConnected && !saved.closest('[hidden]') ? saved : page.querySelector('h2') || page; if (!target.hasAttribute('tabindex') && !target.matches('button,input,select,textarea,a[href]')) target.tabIndex = -1; target.focus({ preventScroll: true }); }
     }, [section]);
-    if (section !== 'chat') pages.current.set(section, children);
+    if (section !== 'chat') pages.current.set(section, section === 'assistantChat' ? h(AssistantChat) : children);
     return h('div', { className: 'lf-unified-pages', ref: container, onScrollCapture: event => { const page = event.target; if (page.classList?.contains('lf-unified-page') && !page.hidden) { scroll.current.set(section, page.scrollTop); container.current.dataset.scrolled = String(page.scrollTop > 8); } }, onFocusCapture: event => { if (event.target.closest('.lf-unified-page')) focus.current.set(section, event.target); } },
       h('section', { className: 'lf-unified-page lf-runtime-page', hidden: section !== 'chat', 'aria-label': '消息与回复', key: 'chat' }, runtimePage),
       [...pages.current].map(([name, content]) => h('section', { className: 'lf-unified-page ' + (name === 'plan' ? 'lf-model-page' : ''), hidden: section !== name, 'aria-label': labels[name] || name, key: name }, React.isValidElement(content) ? React.cloneElement(content, { isActive: name === section }) : content)));
