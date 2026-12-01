@@ -111,23 +111,6 @@ test('authenticated LumaFlow navigation can select one verified unread chat with
     const result = await response.json();
     assert.equal(result.local_navigation.source, 'local_ocr');
     assert.equal(result.local_navigation.candidates[0].title, '客户');
-    app.store.state.receptionChatTypes.push({ title: '客户乙', type: 'private' });
-    const more = [row('客户乙', { rect: { x: 0, y: .1, width: 1, height: .1 } }), row('客户')];
-    const navigate = async () => {
-      const response = await fetch(url + '/client/yijian/reply/responses?platform=wechat', { method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + app.store.token },
-        body: JSON.stringify({ local_context: { navigation_only: true, navigation_observation: observation(more) } }) });
-      assert.equal(response.status, 200);
-      return (await response.json()).local_navigation;
-    };
-    app.laya.decide = async () => ({ answers: { next_chat: { choice: 'c1' } }, model: 'fixture', latency_ms: 12 });
-    const ranked = await navigate();
-    assert.equal(ranked.source, 'local_laya');
-    assert.equal(ranked.candidates[0].title, '客户');
-    app.laya.decide = async () => { throw new Error('busy'); };
-    const fallback = await navigate();
-    assert.equal(fallback.source, 'local_ocr');
-    assert.equal(fallback.candidates[0].title, '客户乙');
   } finally {
     if (app.server.listening) await new Promise(resolve => app.server.close(resolve));
     assert.equal(path.dirname(path.resolve(directory)), path.resolve(os.tmpdir()));

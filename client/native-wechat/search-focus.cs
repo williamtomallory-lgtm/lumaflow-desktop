@@ -7,8 +7,7 @@
     [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
 
     public static Rectangle FindWeChatSearchOutline(Bitmap bitmap, double scale) {
-        double rightLimit = bitmap.Width <= 680 * scale ? .96 : .65;
-        int left = (int)(52 * scale), right = (int)(bitmap.Width * rightLimit);
+        int left = (int)(52 * scale), right = (int)(bitmap.Width * .65);
         int firstY = (int)(24 * scale), lastY = Math.Min(bitmap.Height, (int)(92 * scale));
         int minWidth = (int)(90 * scale);
         int minHeight = (int)(18 * scale), maxHeight = (int)(38 * scale);

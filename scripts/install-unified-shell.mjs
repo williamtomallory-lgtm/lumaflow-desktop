@@ -9,11 +9,8 @@ function once(source, from, to) {
 export async function installUnifiedShell(root, unpacked) {
   const mainPath = path.join(unpacked, 'out/main/index.js');
   let main = await fs.readFile(mainPath, 'utf8');
-  main = `import { screen as unifiedScreen } from 'electron';\nimport { bindReplyPanelDock } from './reply-panel-dock.mjs';\n` + main;
-  main = once(main, 'let localModelWindow;', "let localModelWindow;\nlet unifiedDestination = 'chat';\nlet wechatDockMode = 'idle';\nconst replyPanelDocks = new WeakMap();");
-  main = once(main, '    sendWindowMessage(mainWindow, "runtime:state", state);', `    sendWindowMessage(mainWindow, "runtime:state", state);
-    wechatDockMode = state.platform !== 'wechat' ? 'off' : state.isRunning ? 'running' : 'idle';
-    if (mainWindow) replyPanelDocks.get(mainWindow)?.update(wechatDockMode);`);
+  main = `import { screen as unifiedScreen } from 'electron';\n` + main;
+  main = once(main, 'let localModelWindow;', "let localModelWindow;\nlet unifiedDestination = 'chat';");
   let begin = main.indexOf('async function openLocalModelSettings() {');
   let end = main.indexOf('\n}\n', begin) + 3;
   if (begin < 0 || end < begin) throw new Error('Model window boundary missing');
@@ -34,27 +31,13 @@ export async function installUnifiedShell(root, unpacked) {
 ` + main.slice(end);
   main = once(main, '    width: 680,\n    height: 860,\n    minWidth: 500,\n    minHeight: 620,', `    width: Math.min(1380, Math.round(unifiedScreen.getPrimaryDisplay().workAreaSize.width * .92)),
     height: Math.min(920, Math.round(unifiedScreen.getPrimaryDisplay().workAreaSize.height * .91)),
-    minWidth: Math.min(500, unifiedScreen.getPrimaryDisplay().workAreaSize.width),
+    minWidth: Math.min(980, unifiedScreen.getPrimaryDisplay().workAreaSize.width),
     minHeight: Math.min(680, unifiedScreen.getPrimaryDisplay().workAreaSize.height),`);
   main = once(main, "openWorkspace: destination => createSettingsWindow(destination) });", "openWorkspace: destination => createSettingsWindow(destination), release: " + JSON.stringify(release) + ", getNavigation: () => unifiedDestination });");
   main = once(main, '["wechat", "wecom", "qq", "whatsapp", "plan", "imports", "agents", "knowledge"].includes(value ?? "")', '["wechat", "wecom", "qq", "whatsapp", "plan", "imports", "agents", "knowledge", "chat", "platforms", "account", "system"].includes(value ?? "")');
   main = once(main, 'ipcMain.handle("settings:close", () => {\n    settingsWindow?.close();\n  });', "ipcMain.handle(\"settings:close\", () => { createSettingsWindow('chat'); });");
   const createStart = main.indexOf('function createWindow() {'), createEnd = main.indexOf('function createSettingsWindow(', createStart);
   let create = main.slice(createStart, createEnd);
-  create = once(create, '  window.once("ready-to-show", () => window.show());', `  if (process.platform === 'win32' && process.env.LUMAFLOW_WECHAT_DOCK !== '0' && !process.env.LUMAFLOW_TEST_PROFILE) {
-    const script = path.join(process.resourcesPath, 'native', 'win32-local', 'dock-wechat.ps1');
-    const dock = bindReplyPanelDock(window, script, () => {
-      unifiedDestination = 'chat';
-      sendWindowMessage(window, 'settings:navigation', unifiedDestination);
-    });
-    replyPanelDocks.set(window, dock);
-    window.on('show', () => { dock.update(wechatDockMode); dock.show(); });
-  }
-  window.once("ready-to-show", () => window.show());`);
-  const nativeWindows = path.resolve(unpacked, '..', 'native', 'win32-local');
-  await fs.mkdir(nativeWindows, { recursive: true });
-  await fs.copyFile(path.join(root, 'client', 'native-wechat', 'dock-wechat.ps1'), path.join(nativeWindows, 'dock-wechat.ps1'));
-  await fs.copyFile(path.join(root, 'client', 'reply-panel-dock.mjs'), path.join(unpacked, 'out', 'main', 'reply-panel-dock.mjs'));
   create = once(create, 'window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));', `window.webContents.setWindowOpenHandler(({url}) => {
       try { const target=new URL(url); if(target.origin==='http://127.0.0.1:31415'&&!target.username&&!target.password) void shell.openExternal(target.href); } catch {}
       return {action:'deny'};
@@ -106,7 +89,7 @@ function LumaFeatureIcon(props)`);
 ` + settings.slice(navEnd);
   settings = once(settings, 'className: "settings-shell"', 'className: "settings-shell lf-unified-shell"');
   settings = once(settings, 'jsxRuntimeExports.jsx("div", { className: "settings-nav-drag-region", "aria-hidden": "true" })', `jsxRuntimeExports.jsx(LumaSidebarBrand,{}),
-        jsxRuntimeExports.jsxs('button',{className:section==='assistantChat'?'active':'',type:'button','aria-current':section==='assistantChat'?'page':undefined,onClick:()=>setSection('assistantChat'),children:[jsxRuntimeExports.jsx(LumaFeatureIcon,{name:'platforms'}),jsxRuntimeExports.jsx('span',{children:'Chat'})]}),
+        jsxRuntimeExports.jsxs('button',{type:'button',title:'Chat','aria-label':'Chat','aria-current':section==='assistantChat'?'page':undefined,className:section==='assistantChat'?'active':'',onClick:()=>setSection('assistantChat'),children:[jsxRuntimeExports.jsx(LumaFeatureIcon,{name:'platforms'}),jsxRuntimeExports.jsx('span',{children:'Chat'})]}),
         jsxRuntimeExports.jsxs('button',{className:section==='chat'?'active':'',type:'button',onClick:()=>setSection('chat'),children:[jsxRuntimeExports.jsx(LumaFeatureIcon,{name:'chat'}),jsxRuntimeExports.jsx('span',{children:'消息与回复'})]})`);
   settings = once(settings, 'jsxRuntimeExports.jsx("span", { children: "平台" })', 'jsxRuntimeExports.jsx("span", { children: "平台设置" })');
   const accountButton = settings.indexOf('className: section === "account" ? "active" : ""');

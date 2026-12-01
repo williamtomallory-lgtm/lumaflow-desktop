@@ -7,22 +7,6 @@ const {selectEligibleUnread}=require('../client/native-wechat/unread-router.cjs'
 const {mergeRecognizedRows,rowsFromOCR}=require('../client/native-wechat/contacts-ocr.cjs');
 const row=(title,chat_type='private',extra={})=>({title,title_complete:true,chat_type,unread:true,...extra});
 const rule={reply_mode:'all',group_reply_enabled:true,self_names:['客服甲']};
-test('an OCR omission of a trailing ellipsis does not turn a longer name into a duplicate contact', () => {
-  const image = { width: 240, height: 320, data: Buffer.alloc(240 * 320 * 4, 255) };
-  const lines = [40, 120].map(y => ({ words: [{ text: '客户', x: 74, y, width: 35, height: 16 }] }));
-  function ink(x, y, width, height) {
-    for (let row = y; row < y + height; row++) {
-      image.data.fill(0, (row * image.width + x) * 4, (row * image.width + x + width) * 4);
-    }
-  }
-  for (const line of lines) ink(74, line.words[0].y, 35, 16);
-  assert.equal(rowsFromOCR(image, lines)[0].duplicate_title, true);
-  for (const x of [127, 132, 137]) ink(x, 133, 2, 2);
-  const rows = rowsFromOCR(image, lines);
-  assert.equal(rows.length, 1);
-  assert.equal(rows[0].title, '客户');
-  assert.equal(rows[0].duplicate_title, false);
-});
 test('unread routing only accepts direct contacts or groups with explicit self mention evidence',()=>{
   const rows=[row('客户甲'),row('普通群','group'),row('其他@群','group',{mentioned_self:true,mention_text:'@客服乙 你好'}),row('提及我的群','group',{mentioned_self:true,mention_text:'[有人@我]'}),row('称呼群','group',{mentioned_self:true,mention_text:'@客服甲 请看下'}),row('未知','unknown'),row('微信支付'),row('订阅','service'),row('截断…'),row('错识别群 (12)')];
   assert.deepEqual(eligibleUnread(rows,rule).map(x=>x.title),['客户甲','提及我的群','称呼群']);
@@ -61,7 +45,7 @@ test('native routing does not cycle red dots; only a filtered target is searched
 test('cancellation after recognition prevents native target switching',async()=>{
   const f=fixture([row('客户甲')]);f.runtime.ensureActive=()=>{if(f.trace.includes('inspect'))throw Error('stopped');};await assert.rejects(selectEligibleUnread(f.runtime,f.frame,1),/stopped/);assert.deepEqual(f.trace,['inspect']);
 });
-test('unavailable keyboard search never clicks a row without local unread evidence',async()=>{
+test('unavailable keyboard search never clicks a conversation row',async()=>{
   const candidate=row('客户甲','private',{rect:{x:0,y:.2,width:1,height:.1}}),f=fixture([candidate]);
   f.runtime.driver.openWechatTarget=async()=>{throw Error('微信搜索框位置或焦点无法核对，本轮未输入。');};f.runtime.driver.click=async(x,y)=>f.trace.push(['click',x,y]);
   assert.equal(await selectEligibleUnread(f.runtime,f.frame,1),null);
@@ -69,29 +53,6 @@ test('unavailable keyboard search never clicks a row without local unread eviden
   const changed=fixture([candidate]);changed.runtime.driver.openWechatTarget=f.runtime.driver.openWechatTarget;changed.runtime.driver.click=async()=>{throw Error('must not click changed list');};changed.runtime.driver.capture=async()=>({...changed.frame,image:{...changed.frame.image,data:Buffer.alloc(256,1)}});
   assert.equal(await selectEligibleUnread(changed.runtime,changed.frame,1),null);assert.match(changed.trace.at(-1).errorMessage,/列表已变化/);
   const wrongError=fixture([candidate]);wrongError.runtime.driver.openWechatTarget=async()=>{throw Error('clipboard changed');};await assert.rejects(selectEligibleUnread(wrongError.runtime,wrongError.frame,1),/clipboard changed/);
-});
-test('a verified existing unread badge opens its exact private conversation', async () => {
-  const candidate = row('合成客户', 'private', { rect: { x: 0, y: .2, width: 1, height: .068 } });
-  const f = fixture([candidate]);
-  f.frame.image = { width: 720, height: 900, data: Buffer.alloc(720 * 900 * 4) };
-  const region = { x: .1, y: .05, width: .3, height: .94 };
-  f.runtime.visual.layout = () => ({ conversationList: region, header: {} });
-  f.runtime.resolvedUnreadState = async () => ({
-    hasGlobalIndicator: true, visibleTargets: [{ normalizedX: .17, normalizedY: .25 }]
-  });
-  f.runtime.driver.recognizeContactRows = async () => [{ ...candidate, source: 'local_ocr' }];
-  f.runtime.driver.click = async (x, y) => f.trace.push(['click', x, y]);
-  f.runtime.driver.openWechatTarget = async () => assert.fail('verified unread row should open directly');
-  f.runtime.agent.navigationCandidates = async (_png, { localNavigation }) => {
-    assert.equal(localNavigation.rows[0].unread, true);
-    return { source: 'local_ocr', frame_hash: localNavigation.frame_hash, candidates: [candidate] };
-  };
-  const selected = await selectEligibleUnread(f.runtime, f.frame, 1);
-  assert.equal(selected.wechatTargetTitle, '合成客户');
-  assert.equal(f.trace.length, 1);
-  assert.equal(f.trace[0][0], 'click');
-  assert.ok(f.trace[0][1] > .17 && f.trace[0][1] < .4);
-  assert.ok(f.trace[0][2] > .25 && f.trace[0][2] < .3);
 });
 test('a blank local title uses the normal reply observation instead of a second model request',async()=>{
   const accepted=fixture([row('客户甲')]);

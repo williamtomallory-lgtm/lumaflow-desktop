@@ -27,13 +27,6 @@ export function installWorkspace({ root, server, token, openWorkspace, release, 
       ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: signal?AbortSignal.any([signal,AbortSignal.timeout(route==='/local/wechat/contacts/recognize'?8000:40000)]):AbortSignal.timeout(210000) });
   }
   handle('local:workspace-request', async (_event, { route, method = 'GET', body, requestId } = {}) => {
-    if (route === '/local/chats/open-link' && method === 'POST') {
-      let url;
-      try { url = new URL(body?.url); } catch { throw new Error('链接地址无效。'); }
-      if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw new Error('仅支持打开 HTTP 或 HTTPS 链接。');
-      await shell.openExternal(url.href);
-      return { status: true, data: { opened: true } };
-    }
     if (route === '/local/chats/voice-input' && method === 'POST') {
       const sender = _event.sender, window = BrowserWindow.fromWebContents(sender);
       if (process.platform !== 'win32' || !window?.isFocused() || !await sender.executeJavaScript("document.activeElement?.matches('.lc-form textarea') === true")) throw new Error('请先点击聊天输入框。');

@@ -2,13 +2,9 @@ function Get-WeChatSearchEdit($window) {
     $element = [Windows.Automation.AutomationElement]::FocusedElement
     if ($null -eq $element) { throw '未能识别微信搜索框，本轮未输入。' }
     $rect = $element.Current.BoundingRectangle
-    $scale = [Math]::Max(.75, [Math]::Min(3, $window.Dpi / 96.0))
-    $compact = $window.Width -le (680 * $scale)
-    $rightLimit = if ($compact) { 0.96 } else { 0.65 }
-    $bottomLimit = [Math]::Min($window.Height * 0.24, 100 * $scale)
     if ($element.Current.ControlType -ne [Windows.Automation.ControlType]::Edit -or -not $element.Current.HasKeyboardFocus -or
         $rect.IsEmpty -or $rect.Width -lt 30 -or $rect.X -lt $window.X -or $rect.Y -lt $window.Y -or
-        $rect.Right -gt ($window.X + $window.Width * $rightLimit) -or $rect.Bottom -gt ($window.Y + $bottomLimit) -or
+        $rect.Right -gt ($window.X + $window.Width * 0.65) -or $rect.Bottom -gt ($window.Y + $window.Height * 0.24) -or
         [YiJianWin32]::GetForegroundWindow() -ne $window.Handle) { throw '微信搜索框位置或焦点无法核对，本轮未输入。' }
     return $element
 }
@@ -71,30 +67,6 @@ function Set-WeChatSearchTarget($window, [string]$text) {
         if ($edit -or $visual) { break }
         Start-Sleep -Milliseconds 35
     } while ([DateTime]::UtcNow -lt $deadline)
-    if (!$edit -and !$visual) {
-        $scale = [Math]::Max(.75, [Math]::Min(3, $window.Dpi / 96.0))
-        if ($window.Width -le (680 * $scale) -and $window.ClassName -match '^Qt\d+QWindow') {
-            $x = $window.X + [int](150 * $scale)
-            $y = $window.Y + [int](58 * $scale)
-            Assert-WeChatExposed $window @('Weixin','WeChat') $true
-            if ([YiJianWin32]::OwnsInputPoint($window.Handle, $x, $y)) {
-                $prior = New-Object YiJianWin32+POINT
-                $restore = [YiJianWin32]::GetCursorPos([ref]$prior)
-                try {
-                    [void][YiJianWin32]::SetCursorPos($x, $y)
-                    if ([YiJianWin32]::OwnsInputPoint($window.Handle, $x, $y)) {
-                        [YiJianWin32]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
-                        [YiJianWin32]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
-                        Start-Sleep -Milliseconds 120
-                        try { $edit = Get-WeChatSearchEdit $window } catch {}
-                        if (!$edit) { $visual = Get-WeChatVisualSearchEdit $window }
-                    }
-                } finally {
-                    if ($restore) { [void][YiJianWin32]::SetCursorPos($prior.X, $prior.Y) }
-                }
-            }
-        }
-    }
     if (!$edit -and !$visual) { throw '微信搜索框位置或焦点无法核对，本轮未输入。' }
 
     Press-Key 0x41 $true

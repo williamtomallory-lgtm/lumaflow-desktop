@@ -1,7 +1,7 @@
 'use strict'
 const crypto = require('node:crypto')
 const { collectLocalNavigation } = require('./local-navigation.cjs')
-const { readWechatHeader, titleKey } = require('./wechat-header.cjs')
+const titleKey = value => String(value || '').normalize('NFKC').trim().replace(/\s+/gu, '').replace(/\(\d+\)$/u, '')
 function sidebarHash(frame, region) {
   const image = frame.image, hash = crypto.createHash('sha256')
   const left = Math.max(0, Math.floor(region.x * image.width)), right = Math.min(image.width, Math.ceil((region.x + region.width) * image.width))
@@ -47,21 +47,7 @@ async function selectEligibleUnread(runtime, frame, revision) {
   if (local && runtime.timing) { runtime.timing.navigation_source = entry.source; runtime.timing.laya_ms = entry.latencyMs || 0 }
   entry.lastAttemptAt = Date.now()
   const keyboardStarted = performance.now()
-  let openedByBadge = false
-  try {
-    // A confirmed unread row already identifies the conversation.
-    if (local && target.chat_type === 'private' && target.rect &&
-        typeof runtime.driver.click === 'function' && typeof runtime.resolvedUnreadState === 'function') {
-      const unread = await runtime.resolvedUnreadState(fresh)
-      runtime.ensureActive(revision)
-      const point = verifiedUnreadPoint(fresh.image, region, target.rect, unread?.visibleTargets || [])
-      if (point) {
-        await runtime.driver.click(point.x, point.y)
-        openedByBadge = true
-      }
-    }
-    if (!openedByBadge) await runtime.driver.openWechatTarget(target.title)
-  }
+  try { await runtime.driver.openWechatTarget(target.title) }
   catch(error) {
     runtime.ensureActive(revision)
     if (!/未能识别微信搜索框|微信搜索框位置或焦点无法核对/.test(String(error?.message))) throw error
@@ -71,35 +57,22 @@ async function selectEligibleUnread(runtime, frame, revision) {
     if (runtime.timing) runtime.timing.navigation_keyboard_ms = Math.round(performance.now() - keyboardStarted)
   }
   runtime.ensureActive(revision)
-  for (let attempt = 0; attempt < (openedByBadge ? 5 : 2); attempt++) {
-    if (openedByBadge || attempt) await new Promise(resolve => setTimeout(resolve, openedByBadge ? 180 : 75))
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (attempt) await new Promise(resolve => setTimeout(resolve, 75))
     runtime.ensureActive(revision)
     const selected = await runtime.driver.capture()
     runtime.ensureActive(revision)
     if (!runtime.visual.hasComposer(selected.image)) continue
-    const { title, hadText } = await readWechatHeader(runtime.driver, selected, runtime.visual.layout(selected.image), target.title)
+    const selectedLayout=runtime.visual.layout(selected.image),scale=selected.image.dpiScale||1,headerX=selectedLayout.chat?selectedLayout.chat.x+14*scale/selected.image.width:null
+    const header=selectedLayout.header||(headerX===null?undefined:{x:headerX,y:34*scale/selected.image.height,width:Math.min(750*scale/selected.image.width,1-70*scale/selected.image.width-headerX),height:42*scale/selected.image.height})
+    const title = await runtime.driver.recognizeChatTitle?.(selected, header)
     runtime.ensureActive(revision)
-    if (title || !hadText) {
-      if (openedByBadge) runtime.diagnostic?.('wechat_unread_switch method=verified_badge opened=true')
+    if (!title || String(title).split(/\r?\n/).some(line => titleKey(line) === titleKey(target.title))) {
       selected.wechatTargetTitle = target.title
       return selected
     }
   }
   runtime.publish({ errorMessage: '搜索结果与待接待会话不一致，本轮未回复。' })
   return null
-}
-
-function verifiedUnreadPoint(image, region, row, badges) {
-  const left = region.x + row.x * region.width
-  const right = left + row.width * region.width
-  const top = region.y + row.y * region.height
-  const bottom = top + row.height * region.height
-  const matches = badges.filter(badge => badge.normalizedX >= left && badge.normalizedX <= right
-    && badge.normalizedY >= top && badge.normalizedY <= bottom)
-  if (matches.length !== 1) return null
-  const scale = image.dpiScale || 1
-  const x = matches[0].normalizedX + 30 * scale / image.width
-  const y = matches[0].normalizedY + 12 * scale / image.height
-  return x < right && y < bottom ? { x, y } : null
 }
 module.exports = { selectEligibleUnread, sidebarHash, titleKey }

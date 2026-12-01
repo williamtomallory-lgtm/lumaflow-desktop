@@ -6,39 +6,6 @@ function replaceOnce(source, before, after) {
   return source.replace(before, () => after);
 }
 
-export async function installWechatTextRead(root, native) {
-  const runtimeFile = path.join(native, 'runtime-engine.cjs');
-  const agentFile = path.join(native, 'agent-client.cjs');
-  let runtime = await fs.readFile(runtimeFile, 'utf8');
-  let agent = await fs.readFile(agentFile, 'utf8');
-  if (!runtime.includes("require('./wechat-plain-text.cjs')")) {
-    const oldPage = "      if(this.driver.platform==='wechat' && require('./all-unread-reception.cjs').getPolicy())";
-    const decision = '      decision = await this.agent.decide(frame.png, auxiliaryEvidence, {';
-    const attempt = `      if (this.driver.platform === 'wechat' && context.expectedWechatTitle) {
-        try {
-          localPage = await require('./wechat-plain-text.cjs').localPage(this.driver, frame, currentLayout, context.expectedWechatTitle)
-        } catch {}
-        this.ensureActive(revision)
-        if (localPage) this.diagnostic('wechat_page_reader source=wechat_plain_text_ocr')
-      }
-`;
-    if (runtime.includes(oldPage)) {
-      runtime = replaceOnce(runtime, oldPage, attempt + oldPage.replace('if(', 'if(!localPage && '));
-    } else {
-      runtime = replaceOnce(runtime, decision, '      let localPage\n' + attempt + decision + '\n      localPage,');
-    }
-  }
-  if (!agent.includes('local_page:')) {
-    const anchor = 'body.local_context = { ';
-    agent = replaceOnce(agent, anchor, anchor + '...(options.localPage ? { local_page: options.localPage } : {}), ');
-  }
-  for (const name of ['wechat-header.cjs', 'wechat-plain-text.cjs']) {
-    await fs.copyFile(path.join(root, 'client/native-wechat', name), path.join(native, name));
-  }
-  await fs.writeFile(runtimeFile, runtime);
-  await fs.writeFile(agentFile, agent);
-}
-
 export async function installWechatResponsiveness(root, native, assets) {
   const runtimeFile = path.join(native, 'runtime-engine.cjs');
   let runtime = await fs.readFile(runtimeFile, 'utf8');
@@ -120,7 +87,6 @@ function primaryContentRegion(layout) {`);
   if (start < 0 || end <= start) throw new Error('WeChat search actions are missing.');
   const search = await fs.readFile(path.join(root, 'client/native-wechat/search-target.ps1'), 'utf8');
   await fs.writeFile(powershellFile, powershell.slice(0, start) + search.trimEnd() + '\n\n' + powershell.slice(end));
-  await installWechatTextRead(root, native);
   for (const name of ['unread-router.cjs', 'contacts-ocr.cjs']) {
     await fs.copyFile(path.join(root, 'client/native-wechat', name), path.join(native, name));
   }

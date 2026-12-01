@@ -5,7 +5,7 @@ import {installRecognitionPreview} from './install-recognition-preview.mjs';
 import {installLayaNavigation} from './install-laya-navigation.mjs';
 const patch=(source,before,after)=>{if(!source.includes(before)&&source.includes(after))return source;if(source.split(before).length!==2)throw Error('Recognition patch changed: '+before.slice(0,90));return source.replace(before,()=>after);};
 export async function installWechatRecognition(directory){
-  for(const file of ['recognition-config.cjs','unread-router.cjs','contacts-ocr.cjs','wechat-header.cjs'])await fs.copyFile(new URL('../client/native-wechat/'+file,import.meta.url),path.join(directory,file));
+  for(const file of ['recognition-config.cjs','unread-router.cjs','contacts-ocr.cjs'])await fs.copyFile(new URL('../client/native-wechat/'+file,import.meta.url),path.join(directory,file));
   const file=name=>path.join(directory,name);
   let runtime=await fs.readFile(file('runtime-engine.cjs'),'utf8');
   if(!runtime.includes("require('./unread-router.cjs')")){
@@ -47,15 +47,6 @@ export async function installWechatRecognition(directory){
 
   automaticLayout(image) {`);
   }
-  if (!visual.includes('const compactWechatSidebar =')) {
-    visual = patch(visual, '    const layout = {', `    const sidebarWidth = Math.max(minimumListWidth, chatLeft - navigationRight)
-    const compactWechatSidebar = this.platform === 'wechat' && !hasWechatComposerSignature(image, composer)
-      ? Math.min(1 - navigationRight, 192 * (image.dpiScale || 1) / image.width)
-      : 0
-    const layout = {`)
-    visual = patch(visual, 'width: Math.max(minimumListWidth, chatLeft - navigationRight),',
-      'width: Math.max(sidebarWidth, compactWechatSidebar),')
-  }
   let driver=await fs.readFile(file('windows-driver.cjs'),'utf8');
   if(!driver.includes('  openWechatTarget(text) {')){
     driver=patch(driver,"'use strict'\n","'use strict'\nconst { loadRecognition, assertBinding } = require('./recognition-config.cjs')\n");
@@ -79,35 +70,6 @@ export async function installWechatRecognition(directory){
 
 
   async recognizeUnreadCount(png, region) {`);
-  }
-  if (!driver.includes('  async recognizeUnreadTitle(')) {
-    driver = patch(driver, '  async recognizeChatTitle(frame, region) {', String.raw`  async recognizeUnreadTitle(frame, region, badge) {
-    const { width, height, dpiScale = 1 } = frame.image
-    const left = Math.round(badge.normalizedX * width + 8 * dpiScale)
-    const top = Math.round(badge.normalizedY * height)
-    const titleWidth = Math.min(Math.round((region.x + region.width) * width) - left, Math.round(104 * dpiScale))
-    const titleHeight = Math.min(height - top, Math.round(24 * dpiScale))
-    if (left < 0 || top < 0 || titleWidth < 8 || titleHeight < 8) return ''
-    const crop = new PNG({ width: titleWidth, height: titleHeight })
-    PNG.bitblt(frame.image, crop, left, top, titleWidth, titleHeight, 0, 0)
-    const enlarged = new PNG({ width: titleWidth * 2, height: titleHeight * 2 })
-    enlarged.data = require('./vision-image.cjs').resizeRGBA(
-      crop.data, titleWidth, titleHeight, enlarged.width, enlarged.height
-    )
-    try {
-      const ocr = await this.invoke({ action: 'ocr-text', imageBase64: PNG.sync.write(enlarged).toString('base64') })
-      if (ocr.lines?.length !== 1) return ''
-      const line = ocr.lines[0]
-      if (!line.words?.length || line.words.some(word => word.x + word.width > enlarged.width - 16)) return ''
-      return String(line.text || '').replace(/(?<=\p{Script=Han})\s+|\s+(?=\p{Script=Han})/gu, '').trim()
-    } catch { return '' }
-  }
-
-  async recognizeChatTitle(frame, region) {`)
-  }
-  if (!driver.includes("hasTrailingEllipsis(enlarged")) {
-    const guard = "      if (!line.words?.length || line.words.some(word => word.x + word.width > enlarged.width - 16)) return ''"
-    driver = patch(driver, guard, guard + "\n      if (require('./contacts-ocr.cjs').hasTrailingEllipsis(enlarged, line.words.at(-1))) return ''")
   }
   if(!driver.includes('function textOCRCrop('))driver+=`
 function textOCRCrop(png,region) {

@@ -330,7 +330,7 @@ export function createLocalServer({ dataDirectory = path.join(rootDirectory, 'da
     if (endpoint === 'reply-rules' && method === 'GET') return ok({ rules: state.rules });
     if (endpoint === 'reply-rules/save' && method === 'POST') {
       const platform = supportedPlatform(body.platform); const rule = state.rules.find(r => r.platform === platform);
-      Object.assign(rule, { reply_mode: body.reply_mode === 'all' ? 'all' : 'allowlist', allow_titles: list(body.allow_titles), deny_titles: list(body.deny_titles), self_names: list(body.self_names), group_self_names: list(body.group_self_names), group_reply_enabled: body.group_reply_enabled === true, schedule_enabled: body.schedule_enabled === true, schedule_start_hour: Math.min(23, Math.max(0, Number(body.schedule_start_hour) || 0)), schedule_end_hour: Math.min(24, Math.max(0, Number(body.schedule_end_hour) || 0)), time_zone_identifier: String(body.time_zone_identifier || 'America/Toronto'), updated_at: now() });
+      Object.assign(rule, { ...(platform==='wechat' && ['all_unread','mentions'].includes(body.group_unread_mode)?{ group_unread_mode:body.group_unread_mode }:{}), reply_mode: body.reply_mode === 'all' ? 'all' : 'allowlist', allow_titles: list(body.allow_titles), deny_titles: list(body.deny_titles), self_names: list(body.self_names), group_self_names: list(body.group_self_names), group_reply_enabled: body.group_reply_enabled === true, schedule_enabled: body.schedule_enabled === true, schedule_start_hour: Math.min(23, Math.max(0, Number(body.schedule_start_hour) || 0)), schedule_end_hour: Math.min(24, Math.max(0, Number(body.schedule_end_hour) || 0)), time_zone_identifier: String(body.time_zone_identifier || 'America/Toronto'), updated_at: now() });
       store.save(); return ok({ rule });
     }
     if (endpoint === 'memories' && method === 'GET') {
@@ -468,6 +468,10 @@ export function createLocalServer({ dataDirectory = path.join(rootDirectory, 'da
     if (endpoint === 'reply/responses' && method === 'POST') {
       const platform = supportedPlatform(query.get('platform') || body.platform || 'wechat'); const agent = store.selectedAgent(platform); if (!agent) throw fail('请先选择平台Agent');
       const provider = state.config.providers.find(item => item.id === state.config.selectedProviderId);
+      // The CPU Inkling on 2HONG needs longer to read WeChat screenshots.
+      const localInklingCpu = platform === 'wechat' && state.config.modelPool?.enabled !== true
+        && provider?.supportsVision === true && ['inkling-2-mini-iq3-xxs','inkling-2-mini-ud-q4-k-m'].includes(provider.model)
+        && provider.baseUrl === 'http://127.0.0.1:18080/v1';
       const handler = replyHandler || (await import('./model-adapter.mjs')).handleReply;
       if (body.local_context?.navigation_only === true) {
         const {extractUnreadCandidates}=await import('./model-adapter.mjs');
@@ -475,15 +479,15 @@ export function createLocalServer({ dataDirectory = path.join(rootDirectory, 'da
         const explicit=[...(recognition?.chats||[]),...(state.receptionChatTypes||[])],titles=new Set(explicit.map(x=>String(x.title).normalize('NFKC').replace(/\s*\(\d+\)$/u,'').trim()));
         const known=[...state.requests.filter(r=>r.platform==='wechat'&&['private','group'].includes(r.message_context?.conversation_type)&&!titles.has(String(r.conversation_title).normalize('NFKC').replace(/\s*\(\d+\)$/u,'').trim())).map(r=>({title:r.conversation_title,type:r.message_context.conversation_type})),...explicit];
         const local = platform === 'wechat' ? await layaNavigation({ observation: body.local_context.navigation_observation,
-          rule: state.rules.find(r=>r.platform===platform), known, laya, fallbackToFirst: true, signal: req.localAbortSignal }) : null;
+          rule: state.rules.find(r=>r.platform===platform), known, laya, preferFirst: true, signal: req.localAbortSignal }) : null;
         if (local) return { local_navigation: local };
         if (!provider) throw fail('本地证据不足，请配置视觉模型以核对会话。', 503);
-        return {local_navigation:await extractUnreadCandidates({requestBody:body,rule:state.rules.find(r=>r.platform===platform),known,config:state.config,signal:AbortSignal.any([AbortSignal.timeout(8500),req.localAbortSignal])})};
+        return {local_navigation:await extractUnreadCandidates({requestBody:body,rule:state.rules.find(r=>r.platform===platform),known,config:state.config,signal:AbortSignal.any([AbortSignal.timeout(localInklingCpu ? 175_000 : 8500),req.localAbortSignal])})};
       }
       if (!provider) throw fail('请先配置模型API', 503);
       if (body.local_context?.observation_only === true) {
         const { extractKnowledgeQuery } = await import('./model-adapter.mjs');
-        const observation=await extractKnowledgeQuery({ requestBody: body, rule: state.rules.find(r => r.platform === platform), config: state.config, signal: AbortSignal.any([AbortSignal.timeout(body.local_context.sync_visible_messages?60000:15000), req.localAbortSignal]) });
+        const observation=await extractKnowledgeQuery({ requestBody: body, rule: state.rules.find(r => r.platform === platform), config: state.config, signal: AbortSignal.any([AbortSignal.timeout(localInklingCpu ? 175_000 : body.local_context.sync_visible_messages ? 60_000 : 15_000), req.localAbortSignal]) });
         let sync;
         if(platform==='wechat'&&body.local_context.sync_visible_messages===true&&observation?.visible_messages?.length){
           const {ingestVisibleMessages}=await import('./visible-messages.mjs');
@@ -506,7 +510,11 @@ export function createLocalServer({ dataDirectory = path.join(rootDirectory, 'da
       const preview = platform === 'wechat' && /^yj_[a-f0-9-]{36}$/i.test(previewId) ? { text: '' } : null;
       if (preview) replyPreviews.set(previewId, preview);
       try {
-        const result = await handler({ requestBody: body, platform, agent: { ...agent, reply_policy: replyPolicy({ ...agent.reply_policy, company_name: agent.reply_policy?.company_name || state.profile.company_name }), operation_instructions: (await getTeachingService()).instructions(agent.id) }, rule: {...state.rules.find(r => r.platform === platform),...(platform==='wechat'?{known_chat_types:state.receptionChatTypes||[]}: {})}, knowledge,
+        const result = await handler({ lastGroupReceipt: name=>(function lastSent(state,platform,title,externalID){
+  const key=t=>String(t||'').normalize('NFKC').replace(/\s+/gu,'').replace(/\(\d+\)$/u,'')
+  const sent=new Set(state.executions.slice(-500).filter(e=>['sent','success','reply_sent'].includes(String(e.status||e.outcome||e.result||e.execution_status).toLowerCase())).map(e=>e.request_id))
+  return state.requests.slice(-500).findLast(r=>r.platform===platform && sent.has(r.model_request_id) && key(r.conversation_title)===key(title) && (!r.conversation_external_id || !externalID || r.conversation_external_id===externalID))
+})(state,platform,name,body.local_context?.conversation_external_id), requestBody: body, platform, agent: { ...agent, reply_policy: replyPolicy({ ...agent.reply_policy, company_name: agent.reply_policy?.company_name || state.profile.company_name }), operation_instructions: (await getTeachingService()).instructions(agent.id) }, rule: {...state.rules.find(r => r.platform === platform),...(platform==='wechat'?{known_chat_types:state.receptionChatTypes||[]}: {})}, knowledge,
           retrieveKnowledge: (query, conversation) => store.searchKnowledge(agent.id, query, 4, { customerContext: conversation }),
           recommendLighting: (plan, conversation) => findLighting(agent.id, plan, conversation),
           onPreview: preview ? text => { preview.text = text; } : undefined,
@@ -519,7 +527,7 @@ export function createLocalServer({ dataDirectory = path.join(rootDirectory, 'da
             if(sync.ids.length)record.history_order_at=sync.observedAt+(sync.ids.length+1)/1000;
             record.visible_sync={inserted:sync.inserted,reused:sync.reused};
           },
-          resources: state.resources.filter(r => r.agent_id === agent.id && r.purpose === 'agent'), memories: state.memories.filter(m => m.platform === platform && (!title || m.conversation_title === title)), config: state.config, signal: AbortSignal.any([AbortSignal.timeout(180000), req.localAbortSignal]) });
+          resources: state.resources.filter(r => r.agent_id === agent.id && r.purpose === 'agent'), memories: state.memories.filter(m => m.platform === platform && (!title || m.conversation_title === title)), config: state.config, signal: AbortSignal.any([AbortSignal.timeout(localInklingCpu ? 285_000 : 180_000), req.localAbortSignal]) });
         record.decision = responseDecision(result); record.latency_ms = Date.now() - started;
         record.model_request_id = result.local_decision?.request_id || '';
         record.conversation_title = title || String(result.local_decision?.conversation || '').slice(0, 300); record.conversation_external_id = body.local_context.conversation_external_id;
