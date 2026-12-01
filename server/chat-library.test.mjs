@@ -31,7 +31,10 @@ test('chat provider routing, attachment persistence, preview and explicit knowle
     await call('/local/config','PUT',{providers,selectedProviderId:'local',modelPool:{enabled:true,providerIds:['local']}});
     const root='/local/chats', lib=root+'/library';
     const options=await call(root+'/models');
-    assert.deepEqual(options.providers.map(p=>p.source),['local','online']);
+    assert.deepEqual(options.providers.map(p=>p.source),['local','online','online']);
+    assert.equal(options.selected, 'local');
+    const guest = options.providers.find(p => p.id === 'inferway-qwen-guest');
+    assert.ok(guest.anonymous && guest.research && !guest.vision);
     assert.ok(!JSON.stringify(options).includes('synthetic-test-only'));
     const content='灯罩直径为 43 厘米。';
     const upload=(name,base64)=>call(lib,'POST',{name,base64});

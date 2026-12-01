@@ -23,10 +23,35 @@ export function installWorkspace({ root, server, token, openWorkspace, release, 
   async function request(route, method = 'GET', body, signal) {
     const url = new URL(route, server);
     if (url.origin !== server || !/^\/local\/(?:knowledge|teaching|inbox|chats|reply-policy|wechat|reception|tasks)(?:\/|$)/.test(url.pathname) || /\.\.|\\/.test(route)) throw new Error('本机接口地址无效');
+    const requestTimeout = method === 'POST' && /^\/local\/chats\/[a-f0-9-]{36}\/generate$/.test(url.pathname) && body?.mode === 'research' ? 720000 : 210000;
     return fetch(url, { method, redirect: 'error', headers: { authorization: 'Bearer ' + token, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: signal?AbortSignal.any([signal,AbortSignal.timeout(route==='/local/wechat/contacts/recognize'?8000:40000)]):AbortSignal.timeout(210000) });
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: signal?AbortSignal.any([signal,AbortSignal.timeout(route==='/local/wechat/contacts/recognize'?8000:40000)]):AbortSignal.timeout(requestTimeout) });
   }
   handle('local:workspace-request', async (_event, { route, method = 'GET', body, requestId } = {}) => {
+    if (route === '/local/chats/save-output' && method === 'POST') {
+      const name = String(body?.name || '');
+      if (name.length > 120 || name !== path.basename(name) || /[<>:"/\\|?*\u0000-\u001f]/u.test(name) ||
+          !/\.(?:docx|xlsx|md|txt|py|js|ts|json|html|css)$/iu.test(name) ||
+          /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/iu.test(name)) throw new Error('输出文件名称或格式无效。');
+      const base64 = body?.base64;
+      if (typeof base64 !== 'string' || !base64.length || base64.length > 12 * 1024 * 1024) throw new Error('输出文件为空或超过保存上限。');
+      const bytes = Buffer.from(base64, 'base64');
+      if (bytes.toString('base64') !== base64) throw new Error('输出文件内容无效。');
+      const chosen = await dialog.showSaveDialog(BrowserWindow.fromWebContents(_event.sender), {
+        title: '保存 LumaFlow 结果', defaultPath: path.join(app.getPath('downloads'), name),
+        filters: [{ name: '结果文件', extensions: [path.extname(name).slice(1)] }],
+      });
+      if (chosen.canceled || !chosen.filePath) return { status: true, data: { canceled: true } };
+      await fs.writeFile(chosen.filePath, bytes);
+      return { status: true, data: { saved: true } };
+    }
+    if (route === '/local/chats/open-link' && method === 'POST') {
+      let url;
+      try { url = new URL(body?.url); } catch { throw new Error('链接地址无效。'); }
+      if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw new Error('仅支持打开 HTTP 或 HTTPS 链接。');
+      await shell.openExternal(url.href);
+      return { status: true, data: { opened: true } };
+    }
     if (route === '/local/chats/voice-input' && method === 'POST') {
       const sender = _event.sender, window = BrowserWindow.fromWebContents(sender);
       if (process.platform !== 'win32' || !window?.isFocused() || !await sender.executeJavaScript("document.activeElement?.matches('.lc-form textarea') === true")) throw new Error('请先点击聊天输入框。');

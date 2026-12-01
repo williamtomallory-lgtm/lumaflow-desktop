@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import { inferwayGuest } from './chat-local-research.mjs';
 
 const fail = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
 const text = (value, max) => typeof value === 'string' && value.trim() && value.length <= max ? value.trim() : (() => { throw fail('请填写有效内容，最多 ' + max + ' 字。'); })();
+function chatMode(value = 'chat') {
+  if (!['chat', 'search', 'research'].includes(value)) throw fail('对话模式无效。');
+  return value;
+}
 export function createLocalChatsService({ store, generate, references }) {
   const { state } = store, running = new Map();
   state.localChats ||= [];
@@ -46,9 +51,11 @@ export function createLocalChatsService({ store, generate, references }) {
     }
     if (method === 'POST' && action === 'messages' && !messageId) {
       available(chat); const content = text(body.text, 16000); if (!['user', 'assistant'].includes(body.role || 'user')) throw fail('消息角色无效。');
+      const mode = chatMode(body.mode);
+      if (mode !== 'chat' && (body.attachmentIds?.length || body.role === 'assistant')) throw fail('联网模式只发送本轮提问。请移除附件或改用普通对话。');
       const attachments = body.attachmentIds?.length ? references(body.attachmentIds) : [];
-      if (body.providerId && !state.config.providers.some(p => p.id === body.providerId)) throw fail('所选模型连接已移除，请重新选择。');
-      return save(() => { if (body.providerId) chat.providerId = body.providerId; const message = { id: randomUUID(), ...(attachments.length ? { attachments } : {}), role: body.role || 'user', text: content, createdAt: Date.now(), manuallyEdited: body.role === 'assistant' }; chat.messages.push(message); if (!chat.customTitle && chat.messages.length === 1) chat.title = content.slice(0, 28); changed(chat); return { chat, message }; });
+      if (body.providerId && body.providerId !== inferwayGuest.id && !state.config.providers.some(provider => provider.id === body.providerId)) throw fail('所选模型连接已移除，请重新选择。');
+      return save(() => { if (body.providerId) chat.providerId = body.providerId; const message = { id: randomUUID(), ...(attachments.length ? { attachments } : {}), ...(mode !== 'chat' ? { mode } : {}), role: body.role || 'user', text: content, createdAt: Date.now(), manuallyEdited: body.role === 'assistant' }; chat.messages.push(message); if (!chat.customTitle && chat.messages.length === 1) chat.title = content.slice(0, 28); changed(chat); return { chat, message }; });
     }
     if (messageId && action === 'messages') {
       available(chat); const message = chat.messages.find(item => item.id === messageId); if (!message) throw fail('消息不存在。', 404);
@@ -61,6 +68,7 @@ export function createLocalChatsService({ store, generate, references }) {
           message.text = text(body.text, 16000);
           message.manuallyEdited = true;
           message.editedAt = Date.now();
+          delete message.sources;
           if (message.role === 'user') chat.messages.filter(item => item.replyTo === message.id).forEach(item => { item.stale = true; });
         }
         changed(chat);
@@ -70,34 +78,41 @@ export function createLocalChatsService({ store, generate, references }) {
     }
     if (method === 'POST' && action === 'generate') {
       available(chat); const message = chat.messages.find(item => item.id === body.messageId && item.role === 'user'); if (!message) throw fail('请先保存要回复的问题。');
+      const mode = chatMode(body.mode ?? message.mode);
+      if (mode !== 'chat' && message.attachments?.length) throw fail('联网模式只发送本轮提问。请移除附件或改用普通对话。');
       const existing = chat.messages.find(item => item.replyTo === message.id && item.role === 'assistant' && !item.stale);
-      if (existing && body.regenerate !== true) return { chat };
+      const modeChanged = Boolean(existing && (existing.mode || 'chat') !== mode);
+      if (existing && !modeChanged && body.regenerate !== true) return { chat };
       const controller = new AbortController();
       const combined = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
-      const progress = { messageId: message.id, startedAt: Date.now(), phase: 'preparing', text: '' };
+      const progress = { messageId: message.id, startedAt: Date.now(), phase: 'preparing', text: '', mode };
       running.set(chat.id, { controller, progress });
       try {
         const until = chat.messages.findIndex(item => item.id === message.id), messages = chat.messages.slice(0, until + 1).filter(item => !item.stale).slice(-40);
         let modelStartedAt = progress.startedAt, firstTextAt;
         const response = await generate(messages, combined, body.providerId || chat.providerId, {
           onRequest() { modelStartedAt = Date.now(); progress.phase = 'waiting'; },
+          onPhase(value) { progress.phase = value; },
           onText(value) {
             progress.text = value.slice(0, 32000);
             progress.phase = value ? 'writing' : 'waiting';
             if (value) firstTextAt ??= Date.now();
           },
-        });
+        }, mode);
         if (combined.aborted || !state.localChats.some(row => row.id === chat.id)) throw fail('回复已停止。', 409);
         return save(() => {
           const live = find(chat.id), finishedAt = Date.now();
           if (body.providerId) live.providerId = body.providerId;
+          if (mode === 'chat') delete message.mode;
+          else message.mode = mode;
           const reply = { id: randomUUID(), role: 'assistant', text: text(response.text, 32000), model: response.model || '', replyTo: message.id,
+            ...(mode !== 'chat' ? { mode, sources: response.sources } : {}),
             replyToText: message.text.slice(0, 1000), createdAt: finishedAt, generation: {
               totalMs: finishedAt - progress.startedAt, preparationMs: modelStartedAt - progress.startedAt,
               ...(firstTextAt ? { firstTextMs: firstTextAt - modelStartedAt } : {}),
             } };
           const previous = live.messages.findLastIndex(item => item.role === 'assistant' && item.replyTo === message.id);
-          if (previous >= 0 && (body.regenerate === true || until < live.messages.length - 2)) live.messages.splice(previous, 1, reply);
+          if (previous >= 0 && (modeChanged || body.regenerate === true || until < live.messages.length - 2)) live.messages.splice(previous, 1, reply);
           else if (until < live.messages.length - 1 && previous < 0) live.messages.splice(until + 1, 0, reply);
           else live.messages.push(reply);
           changed(live);

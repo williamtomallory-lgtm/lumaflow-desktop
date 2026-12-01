@@ -260,18 +260,20 @@ async function invokeImmediately(messages, { config = {}, signal, json = false, 
   const style = provider.apiStyle;
   const automaticGateway = provider.id === 'freellmapi-gateway' || /^auto(?::|$)/.test(provider.model);
   const reasoningFallback = json && provider.id?.startsWith('our-free-model-') && provider.model === 'nvidia/nemotron-3.5-super-vl:free';
-  const defaultMaximum = reasoningFallback ? 2048 : automaticGateway && json ? 1536 : 512;
+  const gpt62 = /^gpt-6\.2-(?:astra|sol)(?:-|$)/i.test(provider.model);
+  const defaultMaximum = gpt62 ? 4096 : reasoningFallback ? 2048 : automaticGateway && json ? 1536 : 512;
   const maximum = Math.max(128, Math.min(4096, Number(provider.maxOutputTokens ?? config.maxOutputTokens ?? defaultMaximum) || defaultMaximum));
   // A loopback gateway is still an OpenAI-compatible API, not necessarily llama.cpp.
   const llamaOptions = provider.compatibility !== 'openai' && provider.disableThinking === true;
-  const shared = { model: provider.model, temperature: 0.1 };
+  const shared = { model: provider.model, ...(gpt62 ? {} : { temperature: 0.1 }) };
   const payload = style === 'responses' ? {
     ...shared, max_output_tokens: maximum,
+    ...(gpt62 ? { reasoning: { effort: 'medium' } } : {}),
     input: messages.map((message) => ({ role: message.role, content: message.content.map((part) => part.type === 'text'
       ? { type: message.role === 'assistant' ? 'output_text' : 'input_text', text: part.text }
       : { type: 'input_image', image_url: part.image_url.url, ...(part.image_url.detail ? { detail: part.image_url.detail } : {}) }) })),
   } : {
-    ...shared, max_tokens: maximum,
+    ...shared, ...(gpt62 ? { max_completion_tokens: maximum, reasoning_effort: 'medium' } : { max_tokens: maximum }),
     ...(automaticGateway ? { reasoning_effort: 'none' } : {}),
     ...(llamaOptions ? { enable_thinking: false, chat_template_kwargs: { enable_thinking: false } } : {}),
     messages: messages.map((message) => ({ role: message.role, content: message.content.every((part) => part.type === 'text')
