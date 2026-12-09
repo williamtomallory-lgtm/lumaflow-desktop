@@ -1,0 +1,21 @@
+<!DOCTYPE html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>天昭 · 找灯看图</title><style>*{box-sizing:border-box}body{max-width:880px;margin:auto;padding:24px;background:#f2f4f0;color:#20352b;font:16px/1.65 system-ui}h1{font-size:32px}input,button{font:inherit;padding:10px;border:1px solid #9aac9e;border-radius:8px}input{width:100%;margin:8px 0}button{cursor:pointer;background:white;margin:2px}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(225px,100%),1fr));gap:12px}article{background:white;border-radius:12px;padding:14px}img{width:100%;height:200px;object-fit:contain}small{color:#516355}.src{overflow-wrap:anywhere}</style><h1>找灯看图</h1><form><label>想找什么样的灯？<input id="q" value="想看看玻璃材质的吊灯" required></label><button>找款式</button></form><div id="examples"></div><p id="msg"></p><main></main><script>
+const data=[],themes=[["落地灯", "沙发旁|落地|放地上|沙发边", "floor lamp beside a sofa"], ["台灯", "床头柜|书桌|台灯|桌面", "table lamp on a bedside table"], ["餐吊", "饭桌|餐桌|餐厅|餐吊", "pendant light over a dining table"], ["吸顶灯", "贴顶|吸顶|贴天花板|层高低", "flush mount ceiling light"], ["风扇灯", "风扇|吹风", "ceiling fan with light"], ["过道灯", "走廊|过道|玄关", "hallway ceiling light"], ["吊灯", "吊灯|吊下来", "hanging chandelier"], ["中古", "复古|中古|怀旧", "vintage lamp"], ["北欧", "北欧|斯堪的纳维亚", "scandinavian lighting"], ["新中式", "中式|东方", "Chinese style lighting"]];
+const questions=['想看看玻璃材质的吊灯','沙发边想放个复古落地灯','卧室层高低，有什么贴顶的灯？','餐桌上方想挂一盏中古风的灯','想看全铜吊灯'];
+function ranked(q){let intents=themes.map((t,i)=>new RegExp(t[1]).test(q)?i:-1).filter(i=>i>=0);q=q.replace(/木头|木质/g,'木材').replace(/黄铜色|古铜色/g,'铜色'); let mats=['木材','铜色','玻璃','全铜','黄铜','铁艺','亚克力','橡胶木','实木','陶瓷','云石','玉石','布艺','铝','水晶'].filter(x=>q.includes(x));if(!intents.length&&!mats.length)return [];const seen=new Set();return data.flatMap(d=>{if(!mats.every(m=>d.e.some(t=>m==='木材'?/橡胶木|实木|原木|榉木|胡桃木|木材/.test(t):t.includes(m))))return [];let score=0,reason=[];for(const i of intents){const term=themes[i][0];const hit=d.k.includes(term);if(i<7&&!hit)return [];if(hit)reason.push(term);score+=(hit?1:0)+d.v[i]}if(intents.some(i=>i>=7)&&!intents.filter(i=>i>=7).every(i=>d.k.includes(themes[i][0])))return [];return [{d,score,reason}]}).sort((a,b)=>b.score-a.score||a.d.c.localeCompare(b.d.c)).filter(x=>{const id=x.d.m||x.d.c;if(seen.has(id))return false;seen.add(id);return true}).slice(0,3)}
+function show(){const q=document.querySelector('#q').value;const hits=ranked(q);const main=document.querySelector('main');main.replaceChildren();document.querySelector('#msg').textContent=hits.length?'按目录分类和材质原文筛选，图片相似度辅助排序。图片为同商品编码的款式参考，具体配置需核对。':'没有足够证据推荐。可试试“玻璃吊灯”“复古台灯”等材质或灯型。';for(const {d,reason} of hits){const a=document.createElement('article'),img=new Image();img.src='data:image/webp;base64,'+d.p;img.alt=d.m+' 商品参考图';a.append(img);for(const [tag,text] of [['h3',d.k||'灯具'],['p',reason.length?'匹配需求：'+reason.join('、'):'匹配材质'],['p',d.e.length?'资料标注：'+d.e.join('；').slice(0,190):'材质待核实'],['small',d.m+' · '+d.c]]){let n=document.createElement(tag);n.textContent=text;a.append(n)}main.append(a)}}
+async function start() {
+  const msg = document.querySelector('#msg');
+  msg.textContent = '正在加载灯具图录…';
+  document.querySelector('form').onsubmit = event => event.preventDefault();
+  try {
+    const response = await fetch('/local/photo-guide/catalog');
+    if (!response.ok) throw new Error();
+    data.push(...await response.json());
+  } catch {
+    msg.textContent = '图录加载失败，请检查网络或本地图录路径后刷新。';
+    return;
+  }
+document.querySelector('form').onsubmit=e=>{e.preventDefault();show()};for(const s of questions){const b=document.createElement('button');b.textContent=s;b.onclick=()=>{document.querySelector('#q').value=s;show()};document.querySelector('#examples').append(b)}show();
+}
+start();
+</script></html>

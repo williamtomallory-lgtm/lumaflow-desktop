@@ -150,6 +150,7 @@ export function createLocalServer({ dataDirectory = path.join(rootDirectory, 'da
     }
     return archiveService;
   };
+  let photoCatalog;
   async function route(req, res, url) {
     const p = url.pathname; const method = req.method; const query = url.searchParams;
     if (method === 'GET' && p === '/local/design-system.css') {
@@ -162,6 +163,21 @@ export function createLocalServer({ dataDirectory = path.join(rootDirectory, 'da
       res.setHeader('content-type', css ? 'text/css; charset=utf-8' : 'text/javascript; charset=utf-8');
       res.setHeader('cache-control', 'no-cache');
       return res.end(await readFile(new URL(css ? '../branding/interactions.css' : './settings-interactions.js', import.meta.url)));
+    }
+    if (method === 'GET' && p === '/local/photo-guide/catalog') {
+      photoCatalog ??= (async () => {
+        if (process.env.LUMAFLOW_PHOTO_CATALOG) return readFile(process.env.LUMAFLOW_PHOTO_CATALOG);
+        const response = await fetch('https://raw.githubusercontent.com/williamtomallory-lgtm/lumaflow-sales-hub/382ec99f86e891cea5905f6639e793f1b8e8d51d/photo-retrieval/v1.6/catalog.json', { signal: AbortSignal.timeout(60000) });
+        if (!response.ok) throw new Error('无法下载灯具图录');
+        return Buffer.from(await response.arrayBuffer());
+      })().catch(error => { photoCatalog = undefined; throw error; });
+      const catalog = await photoCatalog;
+      res.setHeader('content-type', 'application/json; charset=utf-8');
+      return res.end(catalog);
+    }
+    if (method === 'GET' && p === '/local/photo-guide') {
+      res.setHeader('content-type', 'text/html; charset=utf-8');
+      return res.end(await readFile(new URL('./photo-guide.html', import.meta.url)));
     }
     if (method === 'GET' && p === '/local/health') {
       if (String(req.headers.accept || '').includes('text/html')) {
