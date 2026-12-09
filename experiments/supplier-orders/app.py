@@ -14,33 +14,7 @@ from openpyxl.drawing.image import Image
 from openpyxl.styles import Font
 from PIL import Image as PIL
 
-def catalog(folder):
-    items = {}
-    for path in sorted(Path(folder).glob('*.xlsx')):
-        book = load_workbook(path, data_only=True)
-        for sheet in book:
-            if str(sheet['B7'].value).strip() != '型号': continue
-            pictures = {(p.anchor._from.row+1,p.anchor._from.col+1):p for p in sheet._images}
-            for row in range(8,sheet.max_row+1):
-                vals=[sheet.cell(row,i).value for i in range(1,17)]
-                place,model,_,spec,material,color,power,light,_,price=vals[:10]
-                if not model or not spec or not isinstance(price,(float,int)): continue
-                for col in [13,14]:
-                    vendor=sheet.cell(7,col).value
-                    cost=vals[col-1]
-                    if vendor in ('米思灯','美图') and isinstance(cost,(float,int)): pass
-                    elif col==13 and isinstance(cost,str) and cost in ('嘉帝','尚臣','立民','古高尔','千灯汇','吉朗达'):
-                        vendor,cost=cost,None
-                    else: continue
-                    item=dict(model=model,spec=spec,material=material,color=color,power=power,light=light,place=place,vendor=vendor,cost=cost,price=price)
-                    item['source'] = path.name + ' / ' + sheet.title + ' / ' + str(row)
-                    identifier=hashlib.sha256(json.dumps(item,ensure_ascii=False,sort_keys=True).encode()).hexdigest()[:24]
-                    pic=pictures.get((row,3))
-                    if pic:
-                        if not hasattr(pic,'raw'): pic.raw=pic._data()
-                        item['pic']=pic.raw
-                    items[identifier]=item
-    return items
+from templates import catalog, render
 
 def recommend(items,q):
     q=q.strip()
@@ -52,27 +26,16 @@ def recommend(items,q):
         if str(p['model']).lower() in q.lower() or tags and all(t in corpus for t in tags): rows.append((ident,p))
     return rows
 
-def workbook(p,n,purchase,templates):
-    template=templates/(p['vendor']+'.xlsx' if purchase else '客户报价.xlsx')
-    w=load_workbook(template) if template.is_file() else Workbook()
-    s=w.active;s.title='采购草稿' if purchase else '客户报价草稿'
-    s['A1']=s.title;s['A2']='供应商：'+p['vendor'] if purchase else '按所选规格报价'
-    fields=['型号','规格','材质','颜色','功率','光源','数量','单价（元）','金额（元）']
-    unit=p['cost'] if purchase else p['price']
-    for i,(h,v) in enumerate(zip(fields,[p[k] for k in ('model','spec','material','color','power','light')]+[n,unit,'=IF(ISNUMBER(H4),G4*H4,"")']),1):
-        s.cell(3,i,h).font=Font(bold=True);s.cell(4,i).value=v
-        s.column_dimensions[s.cell(3,i).column_letter].width=23
-    if purchase: s['A7']=p['source']
-    s['A6']='采购价待核' if unit is None else '历史报价，请核对有效期'
-    if p.get('pic'):
-        img=Image(io.BytesIO(p['pic']));scale=min(220/img.width,180/img.height);img.width*=scale;img.height*=scale;s.add_image(img,'A8')
-    out=io.BytesIO();w.save(out);return out.getvalue()
-
 def bundle(p,n,templates):
     if not 1<=n<=9999:raise ValueError('数量应为 1–9999')
     out=io.BytesIO()
     with zipfile.ZipFile(out,'w') as z:
-        for buy,name in [(True,p['vendor']+'-采购草稿.xlsx'),(False,'客户报价草稿.xlsx')]:z.writestr(name,workbook(p,n,buy,templates))
+        z.writestr('客户报价.xlsx',render(p,n))
+        if (templates/(p['vendor']+'.xlsx')).is_file() and p['vendor']!='供货方待确认':
+            z.writestr(p['vendor']+'-采购草稿.xlsx',render(p,n,True))
+        else:
+            z.writestr('采购状态.txt','缺少已确认的供应商采购模板，当前仅生成客户报价。'.encode('utf-8'))
+
     return out.getvalue()
 
 class Handler(BaseHTTPRequestHandler):
@@ -98,7 +61,7 @@ class Handler(BaseHTTPRequestHandler):
             found=recommend(items,q)
         if q and not found:page+='暂无满足条件且已配置供应商的款式。'
         for ident,p in found:
-            page+='<article>'+('<img src="/pic/'+ident+'">' if p.get('pic') else '')+'<h3>'+escape(str(p['model']))+'</h3>'+escape(' · '.join(str(p[k] or '') for k in ('spec','material','color','light','vendor')))+f' · 来源 {escape(p["source"])} · 历史单价 ¥{p["price"]}<form method="post" action="/confirm"><input type=hidden name=id value="{ident}"><label>数量 <input type=number name=n value=1 min=1 max=9999 required></label><button>确认这款并生成两张单</button></form></article>'
+            page+='<article>'+('<img src="/pic/'+ident+'">' if p.get('pic') else '')+'<h3>'+escape(str(p['model']))+'</h3>'+escape(' · '.join(str(p[k] or '') for k in ('spec','material','color','light','vendor')))+f' · 来源 {escape(p["source"])} · 历史单价 ¥{p["price"]}<form method="post" action="/confirm"><input type=hidden name=id value="{ident}"><label>数量 <input type=number name=n value=1 min=1 max=9999 required></label><button>确认这款并生成单据</button></form></article>'
         self.send(page.encode(),'text/html;charset=utf-8')
     def do_POST(self):
         if self.path!='/confirm':return self.send_error(404)
