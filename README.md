@@ -1,5 +1,15 @@
 # LumaFlow V1.5
 
+## 项目入口
+
+| 组件 | 位置 |
+| --- | --- |
+| Windows 桌面端、微信接待与侧窗 | 本仓库根目录 |
+| 网页端和本地模型工具 | [apps/sales-hub](apps/sales-hub) |
+| LumaFlow 核心和 CowAgent 后端 | [网页端的核心目录](apps/sales-hub/vendor/lumaflow-core) |
+| 天昭商品、图片、检索库及采集 Release | [lumaflow-sales-hub 数据库](https://github.com/williamtomallory-lgtm/lumaflow-sales-hub) |
+
+
 公开版已停用微信本地历史数据库读取。聊天整理支持接待记录和用户主动导入的资料。
 
 Windows 桌面工作空间：在同一个窗口管理消息、回复草稿、平台规则、Agent、操作示教、知识库和云端模型 API。
