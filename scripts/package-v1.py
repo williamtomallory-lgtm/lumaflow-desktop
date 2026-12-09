@@ -17,7 +17,11 @@ state = json.loads((root / 'data/local-state.json').read_text(encoding='utf-8-si
 secrets = [(root / 'data/local-token.txt').read_text().strip().encode()]
 secrets += [provider['apiKey'].encode() for provider in state['config']['providers'] if len(provider.get('apiKey', '')) >= 12]
 parts = {
-    f'LumaFlow-V{label}-program-update.zip': ['app', 'server', 'client', 'branding', 'scripts', 'docs', 'runtime/node.exe'],
+    f'LumaFlow-V{label}-program-update.zip': [
+        'app', 'server', 'client', 'branding', 'scripts', 'docs', 'runtime/node.exe',
+        'node_modules/quickjs-emscripten', 'node_modules/quickjs-emscripten-core', 'node_modules/@jitl',
+        'runtime/code-sandbox/cpython', 'runtime/code-sandbox/engine',
+    ],
     f'LumaFlow-V{label}-laya-model.zip': ['runtime/laya-model'],
     f'LumaFlow-V{label}-laya-runtime.zip': ['runtime/laya-python'],
 }

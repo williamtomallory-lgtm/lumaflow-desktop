@@ -31,8 +31,9 @@ try {
     ipcMain.handle('local:workspace-request', (event, payload) => { if (!payload.route.startsWith('/local/inbox')) return original(event, payload); if (globalThis.__failInboxDelete && payload.method === 'DELETE') return { status: false, msg: '合成测试：写入失败，记录已保留' }; const url = new URL(payload.route, 'http://localhost'); try { return { status: true, data: inbox.handle({ pathname: url.pathname, query: url.searchParams, method: payload.method || 'GET', body: payload.body }) }; } catch (error) { return { status: false, msg: error.message }; } });
     const contents = BrowserWindow.getAllWindows()[0].webContents; globalThis.__hostingSend = contents.send.bind(contents); contents.send = (channel, ...args) => channel === 'runtime:state' ? undefined : globalThis.__hostingSend(channel, ...args);
   }, pathToFileURL(path.join(root, 'server/inbox-service.mjs')).href);
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 960));
   await nav.getByRole('button', { name: '聊天整理', exact: true }).click();
-  const archive = page.locator('.lf-unified-page[aria-label="聊天整理"]');
+  const archive = page.getByRole('region', { name: '聊天整理', exact: true });
   await archive.locator('.lf-inbox-conversation').first().waitFor();
   const list = archive.locator('.lf-inbox-rail');
   await list.locator('.lf-inbox-conversation').filter({ hasText: '合成项目群' }).click();

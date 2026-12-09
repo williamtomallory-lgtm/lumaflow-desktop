@@ -58,7 +58,10 @@ try {
   app = await _electron.launch({ executablePath: path.join(root, 'app/LumaFlow.exe'), env, timeout: 30000 });
   page = await app.firstWindow(); page.setDefaultTimeout(15000); page.on('pageerror', e => errors.push(e.message));
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1280, 900));
-  const nav = page.locator('.settings-nav'), go = label => nav.getByRole('button', { name: label, exact: true }).click();
+  const nav = page.locator('.settings-nav'), go = async label => {
+    if (!await nav.isVisible()) await page.getByRole('button',{name:'展开工作空间侧栏',exact:true}).click();
+    await nav.getByRole('button', { name: label, exact: true }).click();
+  };
   await nav.getByRole('button', { name: '消息与回复', exact: true }).waitFor();
   assert.equal(await page.locator('.lf-brand-version').innerText(), release.label);
   assert.equal(await app.evaluate(({ app }) => app.getVersion()), release.version);

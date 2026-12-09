@@ -46,7 +46,7 @@ function offsetMinutes(epochSeconds, timeZone) {
   return Math.round((localAsUtc - epochSeconds * 1000) / 60000);
 }
 
-function candidateEpochs({ year, month, day, hour, minute }, timeZone) {
+export function candidateEpochs({ year, month, day, hour, minute }, timeZone) {
   const localAsUtc = Date.UTC(year, month - 1, day, hour, minute, 0);
   // Looking around the naive UTC value finds both sides of a fall-back hour.
   const offsets = new Set([-12, -6, 0, 6, 12].map(hours => offsetMinutes((localAsUtc + hours * 3600000) / 1000, timeZone)));

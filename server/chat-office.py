@@ -10,6 +10,9 @@ import zipfile
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from xml.sax.saxutils import escape
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from chat_document import create_document, edit_document
+
 checked_zip = runpy.run_path(str(Path(__file__).with_name("document-extract.py")))["checked_zip"]
 
 MAX_ROWS = 20000
@@ -191,6 +194,13 @@ def run():
     body = json.load(sys.stdin)
     if command in ("inspect", "calculate"):
         return spreadsheet(sys.argv[2], body, command == "inspect")
+    if command == "create-document":
+        return create_document(body)
+    if command == "sales-order":
+        from sales_order import create_order
+        return create_order(body)
+    if command == "edit-document":
+        return edit_document(sys.argv[2], body, checked_zip)
     if command == "word":
         return word_document(body["title"], body["text"])
     if command == "python":
@@ -204,5 +214,7 @@ def run():
 if __name__ == "__main__":
     try:
         print(json.dumps({"ok": True, "result": run()}, ensure_ascii=False))
+    except ImportError:
+        print(json.dumps({"ok": False, "error": "缺少本机文档组件，请安装 Chat 文档依赖。"}, ensure_ascii=False))
     except (ValueError, OSError, zipfile.BadZipFile, csv.Error, ArithmeticError) as failure:
         print(json.dumps({"ok": False, "error": str(failure)}, ensure_ascii=False))

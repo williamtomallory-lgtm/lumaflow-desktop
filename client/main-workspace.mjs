@@ -23,7 +23,8 @@ export function installWorkspace({ root, server, token, openWorkspace, release, 
   async function request(route, method = 'GET', body, signal) {
     const url = new URL(route, server);
     if (url.origin !== server || !/^\/local\/(?:knowledge|teaching|inbox|chats|reply-policy|wechat|reception|tasks)(?:\/|$)/.test(url.pathname) || /\.\.|\\/.test(route)) throw new Error('本机接口地址无效');
-    const requestTimeout = method === 'POST' && /^\/local\/chats\/[a-f0-9-]{36}\/generate$/.test(url.pathname) && body?.mode === 'research' ? 720000 : 210000;
+    // The service selects query depth after receiving the message.
+    const requestTimeout = method === 'POST' && /^\/local\/chats\/[a-f0-9-]{36}\/generate$/.test(url.pathname) ? 720000 : 210000;
     return fetch(url, { method, redirect: 'error', headers: { authorization: 'Bearer ' + token, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: signal?AbortSignal.any([signal,AbortSignal.timeout(route==='/local/wechat/contacts/recognize'?8000:40000)]):AbortSignal.timeout(requestTimeout) });
   }
@@ -31,10 +32,10 @@ export function installWorkspace({ root, server, token, openWorkspace, release, 
     if (route === '/local/chats/save-output' && method === 'POST') {
       const name = String(body?.name || '');
       if (name.length > 120 || name !== path.basename(name) || /[<>:"/\\|?*\u0000-\u001f]/u.test(name) ||
-          !/\.(?:docx|xlsx|md|txt|py|js|ts|json|html|css)$/iu.test(name) ||
+          !/\.[a-z0-9]{1,10}$/iu.test(name) || /\.(?:exe|dll|msi|scr|com|lnk|url|reg|vbs|hta|cpl|sys|jar)$/iu.test(name) ||
           /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/iu.test(name)) throw new Error('输出文件名称或格式无效。');
       const base64 = body?.base64;
-      if (typeof base64 !== 'string' || !base64.length || base64.length > 12 * 1024 * 1024) throw new Error('输出文件为空或超过保存上限。');
+      if (typeof base64 !== 'string' || !base64.length || base64.length > 40 * 1024 * 1024) throw new Error('输出文件为空或超过保存上限。');
       const bytes = Buffer.from(base64, 'base64');
       if (bytes.toString('base64') !== base64) throw new Error('输出文件内容无效。');
       const chosen = await dialog.showSaveDialog(BrowserWindow.fromWebContents(_event.sender), {
@@ -71,7 +72,17 @@ export function installWorkspace({ root, server, token, openWorkspace, release, 
     const key=tracked?_event.sender.id+':'+requestId:null,controller=tracked?new AbortController():null;
     if(key&&previewJobs.has(key))throw Error('该读取任务已在进行。');
     if(key)previewJobs.set(key,controller);
-    try{const response = await request(String(route || ''), method, body, controller?.signal);return await response.json();}
+    try {
+      const response = await request(String(route || ''), method, body, controller?.signal);
+      if (response.ok && method === 'GET' && /^\/local\/knowledge\/\d+\/products\/\d+\/images\/\d+$/.test(route)) {
+        const type = response.headers.get('content-type');
+        const size = Number(response.headers.get('content-length'));
+        if (!/^image\/(?:jpeg|png|gif|webp|avif)$/.test(type) || !Number.isSafeInteger(size) || size < 1 || size > 30 * 1024 * 1024) throw new Error('商品图片的格式或大小无效。');
+        const bytes = Buffer.from(await response.arrayBuffer());
+        return { status: true, data: { src: `data:${type};base64,${bytes.toString('base64')}` } };
+      }
+      return await response.json();
+    }
     finally{if(key)previewJobs.delete(key);}
   });
   handle('local:workspace-context', () => ({ status: true, data: { knowledgeAgentId } }));

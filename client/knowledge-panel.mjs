@@ -1,5 +1,49 @@
+export function createProductImages({ React, h, request, Button, SkeletonRows }) {
+  const imageLabels = { gallery: '商品图', detail: '详情图', specification: '规格图', historical: '历史截图' };
+  return function ProductImages({ images, productName }) {
+    const [index, setIndex] = React.useState(0);
+    const [loaded, setLoaded] = React.useState(null);
+    const [expanded, setExpanded] = React.useState(false);
+    const [retry, setRetry] = React.useState(0);
+    const image = images[index];
+    const route = image?.route;
+    React.useEffect(() => {
+      if (!route) return;
+      let active = true;
+      request(route).then(({ src }) => {
+        if (active) setLoaded({ route, src });
+      }).catch(() => {
+        if (active) setLoaded({ route, failed: true });
+      });
+      return () => { active = false; };
+    }, [route, retry]);
+    if (!image) return h('p', { className: 'lf-preview-meta' }, '此商品没有关联图片。');
+    const current = loaded?.route === route ? loaded : null;
+    const label = imageLabels[image.role] || '商品图片';
+    function select(next) {
+      setIndex(next);
+      setExpanded(false);
+      setLoaded(null);
+    }
+    return h('section', { className: 'lf-product-gallery', 'aria-label': '商品图片' },
+      h('div', { className: 'lf-product-gallery-toolbar' },
+        h('span', { role: 'status' }, label + ' ' + (index + 1) + ' / ' + images.length),
+        h('div', { className: 'lf-actions' },
+          images.length > 1 ? h(Button, { disabled: index === 0, onClick: () => select(index - 1) }, '上一张') : null,
+          images.length > 1 ? h(Button, { disabled: index + 1 >= images.length, onClick: () => select(index + 1) }, '下一张') : null,
+          h(Button, { disabled: !current?.src, onClick: () => setExpanded(value => !value), 'aria-pressed': expanded }, expanded ? '适应窗口' : '放大'))),
+      h('div', { className: 'lf-product-image' + (expanded ? ' expanded' : ''), 'aria-busy': !current },
+        !current ? h(SkeletonRows, { label: '正在读取商品图片…' })
+          : current.failed ? h('div', { className: 'lf-product-image-error' },
+            h('p', { role: 'alert' }, '这张图片暂时无法读取。'),
+            h(Button, { onClick: () => { setLoaded(null); setRetry(value => value + 1); } }, '重试'))
+          : h('img', { src: current.src, alt: productName + ' ' + label + ' ' + (index + 1),
+            onError: () => setLoaded(value => value?.route === route ? { route, failed: true } : value) })));
+  }
+}
 export function createKnowledgePanel(ui) {
   const { React, h, api, request, upload, unwrap, formatBytes, Icon, Button, Modal, AgentSelect, SkeletonRows, confirmAction } = ui;
+  const ProductImages = createProductImages(ui);
   return function KnowledgePanel({ agents = [], onAgentsChanged = () => {} }) {
     const unique = [...new Map(agents.map(agent => [agent.id, agent])).values()];
     const [agentId, setAgentId] = React.useState(0), [query, setQuery] = React.useState(''), [type, setType] = React.useState('all');
@@ -37,10 +81,13 @@ export function createKnowledgePanel(ui) {
       } catch (failure) { setError(`已处理 ${added} 份。` + failure.message); }
       finally { setBusy(''); if (fileInput.current) fileInput.current.value = ''; try { await reload(); await onAgentsChanged(); } finally { actionLock.current = false; } }
     }
-    async function openPreview(document, page = 1) {
+    async function openPreview(document, { page = 1, chunk } = {}) {
       if (actionLock.current) return; actionLock.current = true;
       setError(''); setBusy('正在读取资料…');
-      try { setPreview(await request('/local/knowledge/' + document.id + '/preview?page=' + page)); }
+      try {
+        const selected = Number.isInteger(chunk) ? 'chunk=' + chunk : 'page=' + page;
+        setPreview(await request('/local/knowledge/' + document.id + '/preview?' + selected));
+      }
       catch (failure) { setError(failure.message); }
       finally { setBusy(''); actionLock.current = false; }
     }
@@ -58,6 +105,7 @@ export function createKnowledgePanel(ui) {
       finally { setBusy(''); actionLock.current = false; }
     }
     const matchingIds = new Set(data.matches.map(match => match.id));
+    const openMatchedPreview = document => openPreview(document, { chunk: data.matches.find(match => match.id === document.id)?.chunk_index });
     const searching = query !== loadedQuery && !error;
     const documents = dataAgent === agentId ? data.documents.filter(document => (type === 'all' || document.file_name.toLowerCase().endsWith('.' + type)) && (!loadedQuery || document.file_name.toLowerCase().includes(loadedQuery.toLowerCase()) || matchingIds.has(document.id))) : [];
     const metrics = [['知识文件', data.summary.documents], ['产品记录', data.summary.products], ['可检索片段', data.summary.chunks], ['Excel 工作表', data.summary.worksheets]];
@@ -74,20 +122,40 @@ export function createKnowledgePanel(ui) {
       h('div', { className: 'lf-filter-row' }, h('label', { className: 'lf-search' }, h(Icon, { name: 'search', size: 18 }), h('input', { ref: searchInput, type: 'search', value: query, placeholder: '搜索型号、规格、文件名或资料内容', 'aria-label': '搜索知识库', onChange: event => setQuery(event.target.value) }), query ? h(Button, { 'aria-label': '清除搜索', onClick: () => { setQuery(''); searchInput.current?.focus(); } }, h(Icon, { name: 'close', size: 15 })) : null),
         h('select', { value: type, 'aria-label': '资料格式', onChange: event => setType(event.target.value) }, [['all', '全部格式'], ['xlsx', 'Excel'], ['json', 'JSON / 产品库'], ['pdf', 'PDF'], ['txt', '文本'], ['docx', 'Word']].map(([id, name]) => h('option', { key: id, value: id }, name))),
         h(Button, { onClick: () => { setError(''); return reload(); }, busy: loading && dataAgent === agentId, disabled: Boolean(busy) || loading }, '刷新')),
-      loadedQuery && data.matches.length ? h('div', { className: 'lf-search-results', 'aria-label': '内容检索结果' }, h('h3', null, searching ? '匹配到的来源 · 正在更新…' : '匹配到的来源'), data.matches.slice(0, 6).map((match, index) => h('button', { type: 'button', key: match.id + ':' + index, disabled: Boolean(busy), onClick: () => openPreview(match, Math.floor(match.chunk_index / 12) + 1) }, h('strong', null, match.source_locator), h('p', null, match.text.slice(-300))))) : null,
+      loadedQuery && data.matches.length ? h('div', { className: 'lf-search-results', 'aria-label': '内容检索结果' },
+        h('h3', null, searching ? '匹配到的来源 · 正在更新…' : '匹配到的来源'),
+        data.matches.slice(0, 6).map(match => {
+          const label = [match.product_model, match.product_code].filter(Boolean).join(' · ') || match.source_locator;
+          return h('button', { type: 'button', key: match.id + ':' + match.chunk_index, disabled: Boolean(busy) || searching,
+            'aria-label': '预览 ' + label, onClick: () => openPreview(match, { chunk: match.chunk_index }) },
+          h('div', { className: 'lf-knowledge-result-title' }, h('strong', null, label), h('span', null, '预览')),
+          h('p', null, match.text.slice(-300)));
+        })) : null,
       h('section', { className: 'lf-card', 'aria-busy': loading || searching }, h('div', { className: 'lf-section-heading' }, h('h3', null, '资料文件'), h('span', { className: 'lf-pill', role: 'status' }, searching ? '正在搜索…' : loading ? '正在读取…' : documents.length + ' 份')),
         loading && dataAgent !== agentId ? h(SkeletonRows, { label: '正在读取知识库…' }) : !documents.length ? h('div', { className: 'lf-empty' }, h(Icon, { name: 'book', size: 30 }), h('strong', null, loading ? '正在搜索资料…' : query ? '没有找到匹配资料' : '从第一份资料开始'), h('p', null, query ? '试试型号、商品编码或较短的关键词。' : '上传文件后会在这里显示读取状态和来源。')) :
           h('div', { className: 'lf-document-list' }, documents.map(document => h('article', { key: document.id, className: 'lf-document-row' }, h('span', { className: 'lf-file-type' }, document.file_name.split('.').at(-1).toUpperCase()),
-            h('div', { className: 'lf-document-info' }, h('button', { type: 'button', className: 'lf-text-title', onClick: () => openPreview(document), disabled: Boolean(busy) }, document.file_name),
+            h('div', { className: 'lf-document-info' }, h('button', { type: 'button', className: 'lf-text-title', onClick: () => openMatchedPreview(document), disabled: Boolean(busy) || searching }, document.file_name),
               h('p', null, formatBytes(document.size) + ' · ' + (document.product_count ? document.product_count + ' 款产品 · ' : '') + (document.sheet_count ? document.sheet_count + ' 个工作表 · ' : '') + (document.chunk_count || 0) + ' 个来源片段'),
               h('div', { className: 'lf-actions' }, h('span', { className: 'lf-pill ' + (document.index_status !== 'ready' ? 'muted' : '') }, document.index_status === 'ready' ? '已读取并建立索引' : '没有可检索文字'), document.customer_scope ? h('span', { className: 'lf-pill amber' }, document.customer_scope + ' · 客户专用') : null)),
-            h('div', { className: 'lf-document-actions' }, h(Button, { onClick: () => openPreview(document), disabled: Boolean(busy) }, '预览'), h(Button, { onClick: () => perform(document, 'original'), disabled: Boolean(busy) }, '原件'),
+            h('div', { className: 'lf-document-actions' }, h(Button, { onClick: () => openMatchedPreview(document), disabled: Boolean(busy) || searching }, '预览'), h(Button, { onClick: () => perform(document, 'original'), disabled: Boolean(busy) }, '原件'),
               h(Button, { onClick: () => perform(document, 'reindex'), disabled: Boolean(busy) }, '重新索引'), h(Button, { danger: true, onClick: () => perform(document, 'remove'), disabled: Boolean(busy) }, '移除')))))),
       h('p', { className: 'lf-footnote' }, '历史报价保留原日期与条件。客户专用订单仅用于对应客户；公式不重算，图片保留在原件中。'),
-      preview ? h(Modal, { title: '资料预览', wide: true, onClose: () => setPreview(null), busy: Boolean(busy) },
-        h('h3', { className: 'lf-preview-title' }, preview.document.file_name), preview.document.usage_note ? h('div', { className: 'lf-notice' }, preview.document.usage_note) : null,
-        h('div', { className: 'lf-preview-meta' }, h('span', null, '原件摘要：' + preview.document.sha256.slice(0, 16)), h('span', null, '第 ' + preview.page + ' / ' + preview.pages + ' 页')),
-        h('div', { className: 'lf-preview-chunks' }, preview.chunks.map(chunk => h('article', { key: chunk.index }, h('h4', null, chunk.sheet ? chunk.sheet + ' · 第' + chunk.row + '行' : chunk.product_model || '片段 ' + (chunk.index + 1)), h('pre', null, chunk.text)))),
-        h('div', { className: 'lf-modal-actions' }, h(Button, { disabled: busy || preview.page <= 1, onClick: () => openPreview(preview.document, preview.page - 1) }, '上一页'), h(Button, { disabled: busy || preview.page >= preview.pages, onClick: () => openPreview(preview.document, preview.page + 1) }, '下一页'), h(Button, { primary: true, onClick: () => perform(preview.document, 'original'), disabled: Boolean(busy) }, '导出原件'))) : null);
+      preview ? h(Modal, { title: preview.product ? '商品预览' : '资料预览', wide: true, onClose: () => setPreview(null), busy: Boolean(busy) },
+        h('h3', { className: 'lf-preview-title' }, preview.product ? preview.product.model || preview.product.code : preview.document.file_name),
+        h('div', { className: 'lf-preview-meta' }, preview.product
+          ? [h('span', { key: 'code' }, preview.product.code), h('span', { key: 'document' }, preview.document.file_name)]
+          : [h('span', { key: 'sha' }, '原件摘要：' + preview.document.sha256.slice(0, 16)), h('span', { key: 'page' }, '第 ' + preview.page + ' / ' + preview.pages + ' 页')]),
+        preview.product ? h(ProductImages, { key: preview.document.id + ':' + preview.chunks[0].product_index,
+          images: preview.product.images, productName: preview.product.model || preview.product.code }) : null,
+        preview.document.usage_note ? h('div', { className: 'lf-notice' }, preview.document.usage_note) : null,
+        h('div', { className: 'lf-preview-chunks' }, preview.chunks.map(chunk => h('article', { key: chunk.index },
+          h('h4', null, chunk.sheet ? chunk.sheet + ' · 第' + chunk.row + '行' : chunk.product_model || '片段 ' + (chunk.index + 1)),
+          !preview.product && chunk.product_index !== undefined && (chunk.section === 0 || chunk.index === preview.chunks[0].index)
+            ? h(Button, { disabled: Boolean(busy), onClick: () => openPreview(preview.document, { chunk: chunk.index }) }, '预览商品') : null,
+          h('pre', null, chunk.text)))),
+        h('div', { className: 'lf-modal-actions' },
+          !preview.product ? h(Button, { disabled: busy || preview.page <= 1, onClick: () => openPreview(preview.document, { page: preview.page - 1 }) }, '上一页') : null,
+          !preview.product ? h(Button, { disabled: busy || preview.page >= preview.pages, onClick: () => openPreview(preview.document, { page: preview.page + 1 }) }, '下一页') : null,
+          h(Button, { primary: true, onClick: () => perform(preview.document, 'original'), disabled: Boolean(busy) }, '导出原件'))) : null);
   };
 }

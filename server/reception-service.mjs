@@ -2,6 +2,8 @@ import { classifyGroupPreview, handleReply } from './model-adapter.mjs';
 import { replyPolicy, validateReplyPolicy } from './reply-policy.mjs';
 import { eligibleUnread, hasSelfMention } from './wechat-routing.mjs';
 import { defaultWechatBlacklist } from './reception-defaults.mjs';
+import { createChatProductSearch } from './chat-product-search.mjs';
+import { createOrderPriceLookup } from './order-price-history.mjs';
 import {randomUUID} from 'node:crypto';
 import {createRuntimeJournal} from './runtime-journal.mjs';
 const fail = message => Object.assign(new Error(message),{statusCode:400});
@@ -12,11 +14,38 @@ function inScope(rule,title) {
   if(denied.some(t=>key(t)===key(title)))return false
   return rule.reply_mode==='all' || (rule.reply_mode==='allowlist' && rule.allow_titles?.some(t=>key(t)===key(title)))
 }
+function modelChoices(state) {
+  const { providers, modelPool, selectedProviderId } = state.config;
+  const ready = p => !p.requiresApiKey || Boolean(p.apiKey);
+  const vision = providers.some(p => ready(p) && p.supportsVision !== false &&
+    (modelPool?.enabled ? modelPool.providerIds.includes(p.id) : p.id === selectedProviderId));
+  return { selected: state.wechatReplyProviderId || '', defaultLabel: modelPool?.enabled ? '自动选择池' : providers.find(p=>p.id===selectedProviderId)?.name || '未配置',
+    options: providers.map(p => ({ id:p.id, name:p.name, model:p.model, textOnly:p.supportsVision===false,
+      unavailable: !ready(p) ? '缺少密钥' : p.supportsVision===false && !vision ? '需配置看图模型' : '' })) };
+}
+export function receptionModelConfig(state) {
+  const config = state.config;
+  const p = config.providers.find(p=>p.id===state.wechatReplyProviderId);
+  if (!p) return config;
+  return { ...config, selectedProviderId:p.id, modelPool:{enabled:false,providerIds:[]},
+    ...(p.supportsVision===false ? { receptionVisionConfig:config } : {}) };
+}
 export function createReceptionService({store, generate=handleReply, findLighting}) {
+  const searchProducts = createChatProductSearch(store);
+  const lookupSales = createOrderPriceLookup(store.dataDirectory);
   let previewRunning=false;
   const journal=createRuntimeJournal(store.dataDirectory);
   return { async handle({pathname,method,body={},signal}) {
-    const state=store.state, agent=state.agents.find(x=>x.id===state.selectedAgents.wechat), rule=state.rules.find(x=>x.platform==='wechat')||{}, provider=state.config.providers.find(x=>x.id===state.config.selectedProviderId);
+    const state=store.state, agent=state.agents.find(x=>x.id===state.selectedAgents.wechat), rule=state.rules.find(x=>x.platform==='wechat')||{}, config=receptionModelConfig(state), provider=config.providers.find(x=>x.id===config.selectedProviderId);
+    if(pathname==='/local/reception/model' && method==='GET') return modelChoices(state);
+    if(pathname==='/local/reception/model' && method==='PUT'){
+      const id=body.providerId, choices=modelChoices(state);
+      if(id!=='' && !choices.options.some(o=>o.id===id && !o.unavailable)) throw fail('模型连接不可用，请到「模型与 API」检查设置。');
+      const previous=state.wechatReplyProviderId;
+      state.wechatReplyProviderId=id;
+      try {store.save();} catch(err){state.wechatReplyProviderId=previous;throw err;}
+      return modelChoices(state);
+    }
     if(pathname==='/local/reception'&&method==='GET')return {
       agent:agent?{id:agent.id,name:agent.name}:null, rule, policy:replyPolicy({...agent?.reply_policy,company_name:agent?.reply_policy?.company_name||state.profile.company_name}),
       model:provider?{name:provider.name,model:provider.model}:null,knowledgeCount:state.knowledge.filter(x=>x.agent_id===agent?.id).length,defaultBlacklist:defaultWechatBlacklist,
@@ -59,12 +88,49 @@ export function createReceptionService({store, generate=handleReply, findLightin
       if(!eligible && (review || (rule.deny_titles||[]).some(t=>t.trim()===name)))return {simulated:true,dispatched:false,eligible:false,decision:'no_reply',reply:'该会话已被名单排除。',sources:[],elapsed_ms:0};
       const started=Date.now();previewRunning=true;
       try {
-        if(review && !await classifyGroupPreview(message,rule,state.config,signal))return {simulated:true,dispatched:false,eligible:true,decision:'no_reply',reply:'',sources:[],elapsed_ms:Date.now()-started};
-        const result=await generate({reviewedGroupPreview:review,requestBody:{local_context:{conversation_title:name,operation_mode:'assisted'},messages:[{role:'user',content:JSON.stringify({conversation:name,message,chat_type:type,preview:true})}]},customerMessage:message,platform:'wechat',agent:{...agent,reply_policy:replyPolicy({...agent.reply_policy,company_name:agent.reply_policy?.company_name||state.profile.company_name})},rule:{...rule,reply_mode:'all'},retrieveKnowledge:query=>store.searchKnowledge(agent.id,query,4,{customerContext:name}),recommendLighting:findLighting ? plan=>findLighting(agent.id,plan,name) : undefined,resources:state.resources.filter(x=>x.agent_id===agent.id&&x.purpose==='agent'),config:state.config,signal});
+        if(review && !await classifyGroupPreview(message,rule,config,signal))return {simulated:true,dispatched:false,eligible:true,decision:'no_reply',reply:'',sources:[],elapsed_ms:Date.now()-started};
+        const preview = await productPreview(message, searchProducts, lookupSales);
+        if (preview) return { ...preview, simulated:true, dispatched:false, eligible, decision:'reply', elapsed_ms:Date.now()-started };
+        const result=await generate({privateTextPreview:type==='private', reviewedGroupPreview:review,requestBody:{local_context:{conversation_title:name,operation_mode:'assisted'},messages:[{role:'user',content:JSON.stringify({conversation:name,message,chat_type:type,preview:true})}]},customerMessage:message,platform:'wechat',agent:{...agent,reply_policy:replyPolicy({...agent.reply_policy,company_name:agent.reply_policy?.company_name||state.profile.company_name})},rule:{...rule,reply_mode:'all'},retrieveKnowledge:query=>store.searchKnowledge(agent.id,query,4,{customerContext:name}),recommendLighting:findLighting ? plan=>findLighting(agent.id,plan,name) : undefined,resources:state.resources.filter(x=>x.agent_id===agent.id&&x.purpose==='agent'),config,signal});
         const sources = result.local_retrieval?.sources || [];
         return {simulated:true,dispatched:false,eligible,decision:result.local_decision.decision,reply:(result.local_decision.contents||[]).filter(x=>x.type==='text').map(x=>x.text).join('\n'),attachments:(result.local_decision.contents||[]).filter(x=>x.type!=='text').map(x=>({type:x.type,name:x.filename})),sources,elapsed_ms:Date.now()-started,model:result.model};
       }finally{previewRunning=false;}
     }
     throw Object.assign(fail('接待接口不存在。'),{statusCode:404});
   }};
+}
+
+// Product pictures and historical evidence stay in the local review screen.
+async function productPreview(message, search, lookupSales) {
+  if (!/图|价|多少钱|配置|规格/u.test(message) || /售后|退款|付款|支付|订货|下单|发票|取消|不要图/u.test(message)) return null;
+  const result = await search(message);
+  if (!result?.productGalleries?.length) return null;
+  const cards = [];
+  const paragraphs = [];
+  const sources = new Set();
+  for (const product of result.productGalleries) {
+    const { code, model, name, images, details } = product;
+    const title = [name?.includes(model) ? name : [name,model].filter(Boolean).join(' '),code].filter(Boolean).join(' · ');
+    const prices = [], seen = new Set();
+    function quote(spec, price, kind, source, unit='') {
+      const key = JSON.stringify([spec,price,kind,unit]);
+      if (seen.has(key)) return;
+      seen.add(key);
+      prices.push({ spec, price, kind, source, unit });
+      sources.add(source);
+    }
+    for (const q of [...details.quotes].sort((a,b)=>(b.date||'').localeCompare(a.date||''))) {
+      quote(q.spec || '资料未注明配置', q.price, q.historical ? '历史目录价' : '目录展示价',
+        ['天昭灯网小程序', q.code, q.date].filter(Boolean).join(' · '), q.unit || '');
+    }
+    for (const sale of lookupSales(product)) {
+      quote(sale.choices.join(' · '), sale.price, '历史成交价',
+        ['历史订单',sale.reference,sale.date,'第 '+sale.row+' 行'].filter(Boolean).join(' · '));
+    }
+    cards.push({ title, images, prices });
+    const current = prices.filter(q=>q.kind==='目录展示价');
+    const lines = current.map(q=>q.spec+'　¥'+q.price+(q.unit?' / '+q.unit:'')+'（目录展示价）');
+    paragraphs.push([title, ...lines, current.length ? '您想看哪种配置？我再为您核实本次报价。' : '请确认您要的规格，我再为您核价。'].join('\n'));
+  }
+  return { reply:paragraphs.join('\n\n'), products:cards, sources:[...sources].map(source=>({source})), attachments:[] };
 }

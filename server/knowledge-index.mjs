@@ -43,7 +43,7 @@ export function queryTerms(query) {
 
 export function createKnowledgeSearch(state) {
   const agents = new Map();
-  return (agentId, query, limit = 10, { customerContext = query } = {}) => {
+  return (agentId, query, limit = 10, { customerContext = query, uniqueProducts = false } = {}) => {
     const documents = state.knowledge.filter(document => document.agent_id === Number(agentId) && document.extraction_status === 'ready');
     const current = documents.map(document => `${document.id}:${document.sha256}:${document.updated_at}:${document.customer_scope}:${document.usage_note}`).join('|');
     let cache = agents.get(Number(agentId));
@@ -53,18 +53,26 @@ export function createKnowledgeSearch(state) {
       agents.set(Number(agentId), cache);
       if (agents.size > 8) agents.delete(agents.keys().next().value);
     }
-    const cacheKey = JSON.stringify([query, customerContext, limit]);
+    const cacheKey = JSON.stringify([query, customerContext, limit, uniqueProducts]);
     if (cache.results.has(cacheKey)) return structuredClone(cache.results.get(cacheKey));
     const terms = queryTerms(query);
     const identifiers = normalized(query).match(/\b[a-z]{1,12}[-_.\/]?\d+[a-z0-9._\/-]*\b/gu) || [];
     const containsId = (text, id) => text.includes(id) && new RegExp('(^|[^a-z0-9])' + id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?=$|[^a-z0-9])', 'u').test(text);
-    const result = cache.indexed.filter(({ document, search, identity }) => (!document.customer_scope || normalized(customerContext).trim() === normalized(document.customer_scope).trim())
+    const matches = cache.indexed.filter(({ document, search, identity }) => (!document.customer_scope || normalized(customerContext).trim() === normalized(document.customer_scope).trim())
       && (!identifiers.length || identifiers.some(id => containsId(search, id) || containsId(identity, id)))).map(({ document, chunk, index, search, name, identity }) => {
       const bodyScore = terms.reduce((sum, [term, weight]) => sum + (search.includes(term) ? weight : 0), 0);
       const score = bodyScore ? bodyScore + terms.reduce((sum, [term, weight]) => sum + (name.includes(term) ? weight * .15 : 0) + (identity.includes(term) ? weight * 3 : 0), 0) : 0;
       const { text, chunks, storage_name, ...metadata } = document;
       return { ...metadata, ...chunk, chunk_index: index, score, source_locator: chunk.sheet ? `${document.file_name} / ${chunk.sheet} / 第${chunk.row}行` : `${document.file_name} / ${chunk.product_model || '片段' + (index + 1)}` };
-    }).filter(chunk => !String(query).trim() || (terms.length && chunk.score > 0)).sort((a, b) => b.score - a.score).slice(0, Math.min(30, Math.max(1, limit)));
+    }).filter(chunk => !String(query).trim() || (terms.length && chunk.score > 0)).sort((a, b) => b.score - a.score);
+    const seen = new Set();
+    const result = (uniqueProducts ? matches.filter(chunk => {
+      if (chunk.product_index === undefined) return true;
+      const key = chunk.id + ':' + chunk.product_index;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }) : matches).slice(0, Math.min(30, Math.max(1, limit)));
     cache.results.set(cacheKey, result);
     if (cache.results.size > 64) cache.results.delete(cache.results.keys().next().value);
     return structuredClone(result);

@@ -53,6 +53,7 @@ try {
   }
   const sections=[['chat','消息与回复'],['platform','平台设置'],['agents','Agent'],['knowledge','知识库'],['tasks','任务'],['archive','聊天整理'],['reports','运行数据'],['models','模型与 API'],['settings','设置']];
   for(const [name,label] of sections) {
+    if (!await nav.isVisible()) await page.getByRole('button',{name:'展开工作空间侧栏',exact:true}).click();
     await nav.getByRole('button',{name:label,exact:true}).click();
     if(name==='knowledge')await page.locator('.lf-knowledge .lf-document-row, .lf-knowledge .lf-empty:not([role="status"])').first().waitFor();
     if(name==='reports')await page.locator('.lf-report-metric').first().waitFor();
@@ -76,6 +77,7 @@ try {
   }
   await nav.getByRole('button',{name:'消息与回复',exact:true}).click();await page.getByRole('button',{name:'快速跳转',exact:true}).click();
   const command=page.getByRole('dialog',{name:'快速跳转',exact:true});await command.waitFor();await audit('command-palette',command);await command.getByRole('combobox').fill('__no_page__');await audit('command-empty',command);await page.keyboard.press('Escape');await command.waitFor({state:'hidden'});
+  await page.getByRole('button',{name:'展开工作空间侧栏',exact:true}).click();
   await nav.getByRole('button',{name:'知识库',exact:true}).click();
   if(await page.locator('.lf-document-row').count()){await page.locator('.lf-document-row').first().getByRole('button',{name:'移除',exact:true}).click();const remove=page.getByRole('dialog',{name:'移除知识资料',exact:true});await remove.waitFor();await audit('knowledge-confirmation',remove);await page.keyboard.press('Escape');await remove.waitFor({state:'hidden'});}
   await nav.getByRole('button',{name:'运行数据',exact:true}).click();

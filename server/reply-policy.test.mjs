@@ -56,7 +56,11 @@ test('policy API authenticates, persists per agent, rejects missing payment imag
     assert.equal((await call('PUT', policy)).status, 200);
     assert.equal((await call('GET')).data.data.policy.company_name, '合成灯具店');
     const reloaded = createLocalServer({ dataDirectory: directory });
-    assert.equal(reloaded.store.state.agents[0].reply_policy.payment.resource_id, image.id);
+    try {
+      assert.equal(reloaded.store.state.agents[0].reply_policy.payment.resource_id, image.id);
+    } finally {
+      await new Promise(resolve => reloaded.server.close(resolve));
+    }
     assert.equal(app.store.state.requests.length, 0); assert.equal(app.store.state.executions.length, 0);
   } finally { app.server.closeAllConnections(); await new Promise(resolve => app.server.close(resolve)); assert.equal(path.dirname(path.resolve(directory)), path.resolve(tmpdir())); assert(path.basename(directory).startsWith('lf-policy-')); await rm(directory, { recursive: true, force: true }); }
 });

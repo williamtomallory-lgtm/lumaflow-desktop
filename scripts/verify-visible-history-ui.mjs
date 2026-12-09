@@ -77,6 +77,7 @@ try {
   page.setDefaultTimeout(15000);
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 960));
   await page.locator('.settings-nav').getByRole('button', { name: '聊天整理', exact: true }).click();
   const archive = page.locator('.lf-archive-hosting');
   const list = archive.locator('.lf-inbox-rail');

@@ -1,12 +1,15 @@
+import { createProductCatalog } from './product-catalog.mjs';
+import { createProductImages } from './knowledge-panel.mjs';
 import { createChatComposer } from './chat-composer.mjs';
 import { chatGlyph, elapsed, renderAnswer, webSources } from './chat-message.mjs';
 import { createChatToolDialog } from './chat-tools.mjs';
+import { createSalesOrderDialog, createOrderHistory } from './sales-order.mjs';
 const chats = '/local/chats';
-const modes = { chat: '普通聊天', search: '联网搜索', research: '深度研究' };
+const webModeLabels = { search: '网页搜索', research: '网页搜索 · 深度调研' };
 const webProgress = { preparing: '正在准备问题', waiting: '正在连接研究服务', searching: '正在搜索网页', researching: '正在查找并核对来源', writing: '正在整理结果' };
 const library = chats + '/library';
-const accepted = '.txt,.md,.markdown,.csv,.json,.docx,.xlsx,.pptx,.pdf,.rtf,.png,.jpg,.jpeg,.webp,.gif,.py,.js,.mjs,.ts,.html,.css';
-const sourceFiles = new Set(['py','js','mjs','ts','html','css','json']);
+const accepted = 'docx xlsx pptx pdf rtf txt md markdown csv tsv json jsonl ndjson xml yaml yml ini log tex rst svg sql py js mjs ts jsx tsx css html htm sh ps1 bat cmd c cpp h java go rs rb php toml cfg conf srt vtt png jpg jpeg webp gif'.split(' ');
+const maxAttachments = 40;
 function dataUrl(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -31,14 +34,176 @@ async function thumbnail(file) {
 
 const timeLabel = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
 
-export function createAssistantChat({ React, h, request, Icon, api, Modal, confirmAction, formatBytes }) {
+const specKey = text => String(text ?? '').normalize('NFKC').trim().toLowerCase();
+const priceLabel = quote => '¥' + quote.price.toLocaleString('zh-CN', { maximumFractionDigits: 2 });
+
+export function configurationChoices(details) {
+  const axes = (details.options || []).filter(a => a.name && a.values?.length)
+    .map(a => ({ name: a.name, values: [...new Set(a.values.map(String))] }));
+  const quotes = (details.quotes || []).filter(q => Number.isFinite(q.price));
+  const declared = axes.length > 0;
+  const parsed = quotes.map(quote => {
+    const spec = String(quote.spec || '').trim();
+    if (!spec) return [];
+    const literal = axes.filter(axis => axis.values.some(v => specKey(v) === specKey(spec)));
+    if (literal.length === 1) return [[literal[0].name, spec]];
+    const pairs = spec.split(/[,，;；]\s*(?=[^,，;；:：]+[:：])/u).map(part => part.match(/^\s*([^:：]+?)\s*[:：]\s*(.+?)\s*$/su));
+    if (pairs.every(Boolean)) return pairs.map(([, name, value]) => [name, value]);
+    if (!declared || axes.length === 1 && !/[:：]/u.test(spec)) return [[axes[0]?.name || '规格', spec]];
+    return [];
+  });
+  if (!declared) {
+    for (const [name] of parsed.flat()) {
+      if (!axes.some(a => specKey(a.name) === specKey(name))) axes.push({ name, values: [] });
+    }
+  }
+  const records = [];
+  for (const [i, pairs] of parsed.entries()) {
+    const values = axes.map(axis => {
+      const matches = pairs.filter(([name]) => specKey(name) === specKey(axis.name));
+      return matches.length === 1 ? matches[0][1] : null;
+    });
+    if (pairs.length !== axes.length || values.includes(null)) continue;
+    const choices = values.map((value, index) => {
+      const axis = axes[index];
+      const existing = axis.values.find(v => specKey(v) === specKey(value));
+      if (existing !== undefined) return existing;
+      axis.values.push(value);
+      return value;
+    });
+    records.push({ choices, quote: quotes[i] });
+  }
+  return { axes, records, initial: records[0]?.choices || axes.map(axis => axis.values[0]) };
+}
+
+export function createAssistantChat(ui) {
+  const { React, h, request, Icon, api, Modal, confirmAction, formatBytes } = ui;
+  const ProductImages = createProductImages(ui);
   const ChatComposer = createChatComposer({ React, h, request, Icon, api });
   const ChatToolDialog = createChatToolDialog({ React, h, request, Modal });
+  const OrderHistory = createOrderHistory(ui);
+  const SalesOrderDialog = createSalesOrderDialog({ React, h, request, Modal, confirmAction });
   const { useState, useRef, useEffect, useLayoutEffect } = React;
   const button = (label, action, props = {}) => h('button', { type: 'button', onClick: action, ...props }, label);
   const icon = name => h(Icon, { name, size: 17 });
   const glyph = name => chatGlyph(h, name);
   const iconButton = (name, label, action, props) => button(glyph(name), action, { className: 'lc-icon', title: label, 'aria-label': label, ...props });
+
+  function ConfigurationPrice({ details, product, order, compact = false }) {
+    const { axes, records, initial } = React.useMemo(() => configurationChoices(details), [details]);
+    const [picked, setPicked] = useState(null);
+    const [quantities, setQuantities] = useState({});
+    const selected = picked || initial;
+    const matches = records.filter(record => record.choices.every((v, i) => selected[i] === v))
+      .map(record => record.quote).sort((a, b) => Number(!!a.historical) - Number(!!b.historical)
+        || String(b.date || '').localeCompare(String(a.date || '')));
+    const latest = matches[0];
+    const current = matches.filter(q => q.date === latest.date && !!q.historical === !!latest.historical)
+      .filter((q, i, list) => list.findIndex(other => other.code === q.code && other.price === q.price && other.unit === q.unit) === i);
+    const quote = current.length === 1 ? current[0] : null;
+    const imageRoute = (product.images.find(image => image.role === 'gallery') || product.images[0]).route;
+    const key = JSON.stringify([quote?.code || product.code || product.model || imageRoute, selected]);
+    const orderLine = order?.items.find(item => item.key === key);
+    const quantity = quantities[key] ?? '1';
+    const [customKey, setCustomKey] = useState(null);
+    const custom = customKey === key || !quantity || Number(quantity) > 10;
+    const sales = (details.sales || []).filter(sale => sale.choices.length === selected.length &&
+      sale.choices.every((value, i) => value === selected[i]));
+    const useSale = sales.length > 0 && (!quote || quote.historical);
+    const validQuantity = /^\d{1,5}$/.test(quantity) && Number(quantity) > 0;
+    function purchase(direct) {
+      const ownParameters = quote && quote.code === product.code && !quote.historical ? details.parameters || [] : [];
+      const parameter = pattern => ownParameters.find(field => pattern.test(field.name))?.value || '';
+      const colorAxis = axes.findIndex(axis => /^(?:灯体)?颜色$/u.test(axis.name));
+      const spec = axes.flatMap((axis, i) => i === colorAxis || !selected[i] ? [] : [axis.name + '：' + selected[i]]).join(' / ');
+      const item = {
+        key, imageRoute,
+        name: product.name?.replace(product.model || '', '').trim(), model: product.model || product.code,
+        code: quote?.code || '', photoIsReference: !quote?.code || quote.code !== product.code,
+        spec, color: selected[colorAxis] || parameter(/^颜色$/u),
+        material: parameter(/^材质$/u), light: parameter(/^(?:光源|光源类型)$/u),
+        power: parameter(/^功率(?:$|[（(])/u), unit: quote?.unit || '',
+        price: quote && !quote.historical ? String(Math.round(quote.price * 100) / 100) : '',
+        quantity, location: '', note: '', sales,
+      };
+      if (direct) order.buy(item); else order.add(item);
+    }
+    const renderQuote = (q, i) => h('div', { key: i, className: 'lc-picked-price' },
+      h('span', null, q.historical ? '历史记录价' : '目录展示价'),
+      h('b', null, priceLabel(q), q.unit ? h('small', null, ' / ' + q.unit) : null),
+      h('small', null, [q.code, q.date].filter(Boolean).join(' · ')));
+    const choose = (index, value) => setPicked(selected.map((v, j) => j === index ? value : v));
+    return h('div', { className: 'lc-config' },
+      compact ? h('div', { className: 'lc-catalog-axes' }, axes.map((axis, i) =>
+        h('label', { key: axis.name }, axis.name, h('select', { 'aria-label': axis.name, value: selected[i], onChange: e => choose(i, e.target.value) },
+          axis.values.map(value => h('option', { key: value, value }, value)))))) : axes.map((axis, i) => h('fieldset', { key: axis.name }, h('legend', null, axis.name),
+        h('div', { className: 'lc-config-choices' }, axis.values.map(value => button(value,
+          () => choose(i, value),
+          { key: value, 'aria-pressed': selected[i] === value }))))),
+      h('div', { className: 'lc-config-result', 'aria-live': 'polite', 'aria-atomic': true },
+        useSale ? h('div', { className: 'lc-picked-price' },
+          h('span', null, '历史成交价'), h('b', null, priceLabel(sales[0])),
+          h('small', null, [sales[0].date, '订单第 ' + sales[0].row + ' 行', '开单时确认'].filter(Boolean).join(' · ')))
+          : current.length ? current.map(renderQuote) : h('div', { className: 'lc-unpriced' },
+            h('b', null, '待核价'), h('small', null, '尚无此配置的可用报价'))),
+      !useSale && sales.length ? h('small', { className: 'lc-sale-note' }, '历史成交价 ' + priceLabel(sales[0]) +
+        (sales[0].date ? ' · ' + sales[0].date : '')) : null,
+      order ? h('div', { className: 'lc-buy-box' },
+        h('label', null, '数量', h('select', { 'aria-label': '选购数量', value: custom ? 'custom' : quantity,
+          onChange: e => {
+            const value = e.target.value;
+            setCustomKey(value === 'custom' ? key : null);
+            if (value !== 'custom') setQuantities(prev => ({ ...prev, [key]: value }));
+          } }, Array.from({length:10}, (_,i) => h('option', {key:i+1, value:String(i+1)}, i+1)),
+          h('option', { value:'custom' }, '自定义'))),
+        custom ? h('input', { type:'text', inputMode:'numeric', maxLength:5, 'aria-label':'自定义数量', value:quantity,
+          onChange:e => { const value=e.target.value; if (/^\d{0,5}$/.test(value)) setQuantities(prev=>({...prev,[key]:value})); } }) : null,
+        button('加入购物车', () => purchase(false), { className:'lc-add-cart', disabled:!validQuantity }),
+        button('立即开单', () => purchase(true), { className:'lc-buy-now', disabled:!validQuantity }),
+        orderLine ? h('small', { role:'status' }, '购物车内已有 ' + orderLine.quantity + ' 件') : null) : null,
+      !compact && details.quotes?.length > current.length ? h('details', { className: 'lc-product-params' },
+        h('summary', null, '查看报价记录'), details.quotes.map((q, i) => h('div', { className: 'lc-price-row', key: i },
+          h('div', null, q.spec || '规格未记录', h('small', null, [q.historical ? '历史记录' : '', q.code, q.date].filter(Boolean).join(' · '))),
+          h('strong', null, priceLabel(q), q.unit ? ' / ' + q.unit : '')))) : null);
+  }
+
+  function ChatProductGallery({ product, order }) {
+    const [role, setRole] = useState('');
+    const [oldDetails, setOldDetails] = useState(null);
+    const [detailError, setDetailError] = useState(''), [retry, setRetry] = useState(0);
+    const labels = { gallery: '商品图', detail: '详情图', historical: '历史截图', specification: '规格图' };
+    const firstRoute = product.images[0].route;
+    useEffect(() => {
+      let active = true;
+      if (!product.details) request(firstRoute.replace(/images\/\d+$/, 'details')).then(data => {
+        if (active) setOldDetails(data);
+      }).catch(error => { if (active) setDetailError(error.message); });
+      return () => { active = false; };
+    }, [firstRoute, product.details, retry]);
+    const details = product.details || oldDetails;
+    const groups = [...new Set(product.images.map(image => image.role))];
+    const selected = role ? product.images.filter(image => image.role === role) : product.images;
+    const reasons = [...new Set([...(product.reasons || []), details?.style, details?.category].filter(Boolean))];
+    const name = product.name?.replace(product.model || '', '').trim() || product.model || product.code;
+    return h('section', { className: 'lc-product-card', 'aria-label': product.model || product.code },
+      h('div', { className: 'lc-product-visual' },
+        h(ProductImages, { key: role, images: selected, productName: product.model || product.name }),
+        groups.length > 1 ? h('div', { className: 'lc-photo-types', 'aria-label': '图片分类' },
+          ['', ...groups].map(value => button(value ? labels[value] || '其他' : '全部', () => setRole(value), {
+            key: value, 'aria-pressed': value === role }))) : null),
+      h('div', { className: 'lc-product-facts' },
+        h('h3', null, name), h('div', { className: 'lc-product-id' }, product.model || product.code),
+        reasons.length ? h('div', { className: 'lc-product-traits' }, reasons.map(tag => h('span', { key: tag }, tag))) : null,
+        details ? h(React.Fragment, null,
+          h(ConfigurationPrice, { key: firstRoute, details, product, order }),
+          details.parameters?.length ? h('details', { className: 'lc-product-params' },
+            h('summary', null, '商品参数'),
+            h('dl', null, details.parameters.map((field, i) => h(React.Fragment, { key: i },
+              h('dt', null, field.name), h('dd', null, field.value))))) : null)
+          : h('p', { role: 'status' }, detailError || '正在读取商品配置…', detailError ? button('重试', () => { setDetailError(''); setRetry(n => n + 1); }) : null)));
+  }
+
+  const ProductCatalog = createProductCatalog(ui, ChatProductGallery, ConfigurationPrice);
 
   function Activity({ job, link }) {
     const [now, setNow] = useState(Date.now());
@@ -56,24 +221,30 @@ export function createAssistantChat({ React, h, request, Icon, api, Modal, confi
       return () => clearInterval(timer);
     }, [job.startedAt]);
     const web = job.mode === 'search' || job.mode === 'research';
-    const label = web ? webProgress[job.phase] || webProgress.waiting
-      : job.phase === 'writing' ? '正在生成回复' : job.phase === 'waiting' ? '正在思考' : '正在准备上下文';
+    const deepSearch = job.mode === 'research' && ['searching', 'researching'].includes(job.phase);
+    const label = job.mixed && job.phase === 'synthesizing' ? '正在对照知识库和网页来源'
+      : job.mixed && web ? '正在查阅知识库和' + (deepSearch ? '核对网页来源' : '搜索网页')
+      : deepSearch ? '深度调研 · 正在查找并核对来源'
+      : web ? webProgress[job.phase] || webProgress.waiting
+      : ({ writing: '正在生成回复', waiting: '正在思考', document: '正在处理文档', code: '正在检查代码',
+        daily: '正在查询实时资料', sandbox: '正在虚拟环境运行代码' })[job.phase] || '正在准备上下文';
     return h('div', { className: 'lc-activity', ref: indicator, 'data-visible': onScreen },
       h('div', { className: 'lc-activity-line', 'data-phase': job.phase },
         h('span', { className: 'lc-orbit', 'aria-hidden': true }, h('i'), h('i'), h('i')),
         h('strong', { role: 'status' }, label),
         h('time', { 'aria-label': '已用时 ' + elapsed(now - job.startedAt) }, elapsed(now - job.startedAt))),
-      job.text ? h('div', { className: 'lc-answer lc-live' }, renderAnswer(h, job.text, { link, allowedLinks: web ? new Set() : undefined })) : null);
+      job.text ? h('div', { className: 'lc-answer lc-live lf-markdown' }, renderAnswer(h, job.text, { link, allowedLinks: web ? new Set() : undefined })) : null);
   }
 
   function Completion({ message }) {
     const timing = message.generation;
     if (!timing) return null;
     return h('details', { className: 'lc-completion' },
-      h('summary', null, icon('clock'), (message.mode && message.mode !== 'chat' ? modes[message.mode] + ' · ' : '') + '用时 ' + elapsed(timing.totalMs), glyph('right')),
+      h('summary', null, icon('clock'), (message.knowledgeSources ? '知识库 + ' : '') +
+        (webModeLabels[message.mode] ? webModeLabels[message.mode] + ' · ' : '') + '用时 ' + elapsed(timing.totalMs), glyph('right')),
       h('dl', null,
         h('div', null, h('dt', null, '准备上下文'), h('dd', null, elapsed(timing.preparationMs))),
-        h('div', null, h('dt', null, '模型响应'), h('dd', null, elapsed(timing.totalMs - timing.preparationMs))),
+        message.model ? h('div', null, h('dt', null, '模型响应'), h('dd', null, elapsed(timing.totalMs - timing.preparationMs))) : null,
         timing.firstTextMs != null ? h('div', null, h('dt', null, '等待首段回复'), h('dd', null, elapsed(timing.firstTextMs))) : null,
         message.model ? h('div', null, h('dt', null, '模型'), h('dd', null, message.model)) : null));
   }
@@ -111,28 +282,54 @@ export function createAssistantChat({ React, h, request, Icon, api, Modal, confi
       }, { key: label, role: 'menuitem', className: label === '删除' ? 'lc-danger' : undefined }))));
   }
 
-  return function AssistantChat({ isActive = true }) {
+  return function AssistantChat({ isActive = true, rail, setRail, catalogOnly = false }) {
     const [rows, setRows] = useState([]), [chat, setChat] = useState(null);
     const [query, setQuery] = useState(''), [matches, setMatches] = useState(null), [archived, setArchived] = useState(false);
     const [draft, setDraft] = useState(''), [models, setModels] = useState([]), [model, setModel] = useState('');
-    const [mode, setMode] = useState('chat');
     const [files, setFiles] = useState([]), [attached, setAttached] = useState([]);
     const [agents, setAgents] = useState([]), [agent, setAgent] = useState('');
     const [view, setView] = useState('chat'), [fileQuery, setFileQuery] = useState(''), [kind, setKind] = useState('all');
     const [preview, setPreview] = useState(null), [description, setDescription] = useState('');
     const [phase, setPhase] = useState(''), [error, setError] = useState(''), [notice, setNotice] = useState('');
     const [job, setJob] = useState(null), [failed, setFailed] = useState(null), [stopping, setStopping] = useState(false);
-    const [rail, setRail] = useState('auto'), [scrolled, setScrolled] = useState(false), [compact, setCompact] = useState(false);
+    const [scrolled, setScrolled] = useState(false), [compact, setCompact] = useState(false);
     const [visible, setVisible] = useState(!document.hidden);
     const [editor, setEditor] = useState(null), [speaking, setSpeaking] = useState('');
     const [tool, setTool] = useState(null);
+    const [orderActive, setOrderActive] = useState(false), [orderOpen, setOrderOpen] = useState(false);
+    const [historyOpen, setHistoryOpen] = useState(false), [existingOrder, setExistingOrder] = useState(null);
+    const openOrderHistory = () => { setOrderOpen(false); setHistoryOpen(true); };
+    const [directItems, setDirectItems] = useState(null);
+    const [orderItems, setOrderItems] = useState(() => {
+      try {
+        const rows = JSON.parse(localStorage.getItem('lf-product-cart-v1') || '[]');
+        return Array.isArray(rows) ? rows.filter(row => row && typeof row.key === 'string' && typeof row.quantity === 'string' && typeof row.price === 'string') : [];
+      } catch { return []; }
+    });
+    useEffect(() => {
+      try { localStorage.setItem('lf-product-cart-v1', JSON.stringify(orderItems)); }
+      catch { setError('购物车暂时只能保留在当前窗口。'); }
+    }, [orderItems]);
     const lock = useRef(false), drafts = useRef(new Map()), defaultModel = useRef('');
     const scrollPositions = useRef(new Map()), follow = useRef(true);
-    const stream = useRef(null), picker = useRef(null), input = useRef(null), app = useRef(null), search = useRef(null), toggle = useRef(null);
+    const stream = useRef(null), picker = useRef(null), folderPicker = useRef(null), input = useRef(null), app = useRef(null), search = useRef(null), toggle = useRef(null);
     const busy = Boolean(phase || job);
     const messages = chat?.messages || [];
     const selectedModel = models.find(provider => provider.id === model);
     const libraryOpen = view === 'library';
+
+    const cart = { items: orderItems, add: addOrderItem, buy: item => setDirectItems([item]) };
+
+    function addOrderItem(item) {
+      const existing = orderItems.find(row => row.key === item.key);
+      if (!existing && orderItems.length >= 50 || Number(existing?.quantity || 0) + Number(item.quantity) > 99999) {
+        setError('购物车最多容纳 50 个配置，每个配置最多 99999 件。');
+        return;
+      }
+      setOrderItems(rows => rows.some(row => row.key === item.key)
+        ? rows.map(row => row.key === item.key ? { ...row, sales: item.sales?.length ? item.sales : row.sales, quantity: String(Number(row.quantity) + Number(item.quantity)) } : row)
+        : [...rows, item]);
+    }
 
     useLayoutEffect(() => {
       const element = app.current;
@@ -178,7 +375,7 @@ export function createAssistantChat({ React, h, request, Icon, api, Modal, confi
       request(chats + '/models').then(result => {
         if (!active) return;
         setModels(result.providers); defaultModel.current = result.selected || result.providers[0]?.id || '';
-        setModel(current => result.providers.some(provider => provider.id === current) ? current : defaultModel.current);
+        setModel(current => result.providers.some(provider => provider.id === current && !provider.needsKey) ? current : defaultModel.current);
       }).catch(failure => { if (active) setError(failure.message); });
       request(library).then(result => { if (active) applyFiles(result); }).catch(failure => { if (active) setError(failure.message); });
       return () => { active = false; };
@@ -212,7 +409,7 @@ export function createAssistantChat({ React, h, request, Icon, api, Modal, confi
       if (!isActive && speaking) { window.speechSynthesis?.cancel(); setSpeaking(''); }
     }, [isActive, speaking]);
     useEffect(() => {
-      if (!isActive) return;
+      if (!isActive || catalogOnly) return;
       function shortcuts(event) {
         if (event.defaultPrevented || event.isComposing || event.target.closest?.('[role="dialog"], [role="menu"]')) return;
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
@@ -223,7 +420,7 @@ export function createAssistantChat({ React, h, request, Icon, api, Modal, confi
       }
       window.addEventListener('keydown', shortcuts);
       return () => window.removeEventListener('keydown', shortcuts);
-    }, [isActive, rail, compact]);
+    }, [isActive, catalogOnly, rail, compact, setRail]);
 
     async function run(label, action) {
       if (lock.current) return;
@@ -243,40 +440,55 @@ export function createAssistantChat({ React, h, request, Icon, api, Modal, confi
     function select(id) {
       if (id && chat?.id === id) { switchView('chat'); return; }
       return run('读取对话…', async () => {
-        drafts.current.set(chat?.id || '', { draft, attached, model, mode });
+        drafts.current.set(chat?.id || '', { draft, attached, model });
         switchView('chat');
         const next = id ? (await request(chats + '/' + id)).chat : null;
         const saved = id ? drafts.current.get(id) : null;
         setChat(next); setFailed(null);
         setDraft(saved?.draft || ''); setAttached(saved?.attached || []);
-        setMode(saved?.mode || next?.messages.findLast(message => message.role === 'user')?.mode || 'chat');
         const provider = saved?.model || next?.providerId;
-        setModel(models.some(item => item.id === provider) ? provider : (!id && selectedModel ? model : defaultModel.current));
+        setModel(models.some(item => item.id === provider && !item.needsKey) ? provider : (!id && selectedModel ? model : defaultModel.current));
         requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
       });
     }
     function addAttachment(file) {
-      setAttached(values => values.some(value => value.id === file.id) ? values : [...values, file].slice(0, 4));
+      setAttached(values => values.some(value => value.id === file.id) ? values : [...values, file].slice(0, maxAttachments));
     }
-    function upload(list) {
+    function upload(list, folder = false) {
       const incoming = Array.from(list);
       if (!incoming.length) return;
-      return run('正在读取文件…', async () => {
-        let count = 0;
+      return run(folder ? '正在读取文件夹…' : '正在读取文件…', async () => {
+        let count = 0, bytes = 0, skipped = 0;
         const problems = [], selected = [...attached];
+        const ignoredFolders = new Set(['node_modules', '__pycache__', '.git', '.venv']);
         for (const file of incoming) {
+          const relativePath = folder ? file.webkitRelativePath : '';
+          const extension = file.name.split('.').at(-1).toLowerCase();
+          if (folder && (!accepted.includes(extension) || relativePath.split('/').some(part => part.startsWith('.') || ignoredFolders.has(part.toLowerCase())))) {
+            skipped++;
+            continue;
+          }
+          if (count >= maxAttachments || (!libraryOpen && selected.length >= maxAttachments) || bytes + file.size > 120 * 1024 * 1024) {
+            skipped++;
+            continue;
+          }
           try {
             const image = /\.(png|jpe?g|gif|webp)$/i.test(file.name);
             if (file.size > (image ? 8 : 30) * 1024 * 1024) throw new Error('超过大小限制');
             const content = await dataUrl(file);
-            const result = await request(library, 'POST', { name: file.name, base64: content.slice(content.indexOf(',') + 1), thumbnail: await thumbnail(file) });
+            bytes += file.size;
+            const result = await request(library, 'POST', { name: file.name, relativePath,
+              base64: content.slice(content.indexOf(',') + 1), thumbnail: await thumbnail(file) });
             count++;
-            if (!libraryOpen && selected.length < 4 && !selected.some(entry => entry.id === result.file.id)) selected.push(result.file);
-          } catch (failure) { problems.push(file.name + ' · ' + failure.message); }
+            if (!libraryOpen && !selected.some(entry => entry.id === result.file.id)) selected.push(result.file);
+          } catch (failure) { problems.push((relativePath || file.name) + ' · ' + failure.message); }
         }
-        setAttached(selected); applyFiles(await request(library));
-        if (count) setNotice('已保存到文件库，共 ' + count + ' 份。' + (!libraryOpen && attached.length + count > 4 ? '每条消息最多引用 4 份。' : ''));
-        if (problems.length) setError(problems.join('\n'));
+        if (count && !libraryOpen) setAttached(selected);
+        if (count) applyFiles(await request(library));
+        if (count || skipped) setNotice((count ? (libraryOpen ? '已保存 ' : '已附加 ') + count + ' 个文件。' : '没有可附加的文件。') +
+          (skipped ? ' 跳过 ' + skipped + ' 个隐藏、不支持或超出上限的文件。' : ''));
+        if (problems.length) setError(problems.slice(0, 5).join('\n') + (problems.length > 5 ? '\n另有 ' + (problems.length - 5) + ' 个文件读取失败。' : ''));
+        if (!libraryOpen) requestAnimationFrame(() => input.current?.focus());
       });
     }
     function showPreview(file, page = 1) {
@@ -299,18 +511,12 @@ export function createAssistantChat({ React, h, request, Icon, api, Modal, confi
     async function generate(target, messageId, regenerate = false) {
       const question = target.messages.find(message => message.id === messageId);
       const requestMode = question?.mode || 'chat';
-      if (requestMode !== 'chat' && !selectedModel?.research) {
-        setError('请选择支持联网的模型。'); return;
-      }
-      if (requestMode !== 'chat' && question?.attachments?.length) {
-        setError('这条消息包含附件，请选择支持附件的普通聊天模型。');
-        return;
-      }
       setFailed(null);
       setJob({ chatId: target.id, messageId, mode: requestMode, startedAt: Date.now(), phase: 'preparing', text: '' });
       setPhase('');
       try {
-        const result = await request(chats + '/' + target.id + '/generate', 'POST', { messageId, providerId: model, regenerate, mode: requestMode });
+        const result = await request(chats + '/' + target.id + '/generate', 'POST', { messageId, providerId: model, regenerate,
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
         setChat(result.chat);
       } catch (failure) {
         setFailed({ messageId, regenerate, stopped: failure.message === '回复已停止。' });
@@ -321,14 +527,6 @@ export function createAssistantChat({ React, h, request, Icon, api, Modal, confi
     }
     function submit(messageId, regenerate = false) {
       if (!selectedModel || (!messageId && !draft.trim() && !attached.length)) return;
-      if (!messageId && mode !== 'chat' && !selectedModel.research) {
-        setError('请选择支持联网的模型。');
-        return;
-      }
-      if (!messageId && mode !== 'chat' && attached.length) {
-        setError('请移除附件，或使用支持附件的普通聊天模型。');
-        return;
-      }
       return run(messageId ? '' : '保存消息…', async () => {
         if (messageId) {
           await generate(chat, messageId, regenerate);
@@ -337,7 +535,7 @@ export function createAssistantChat({ React, h, request, Icon, api, Modal, confi
           const target = chat || (await request(chats, 'POST', {})).chat;
           setChat(target);
           const result = await request(chats + '/' + target.id + '/messages', 'POST', {
-            text: draft.trim() || '请读取并概括附件。', attachmentIds: attached.map(file => file.id), providerId: model, mode,
+            text: draft.trim() || '请读取并概括附件。', attachmentIds: attached.map(file => file.id), providerId: model,
           });
           setChat(result.chat); setDraft(''); setAttached([]); drafts.current.delete(target.id); drafts.current.delete('');
           const { messages: saved, ...summary } = result.chat;
@@ -368,6 +566,18 @@ export function createAssistantChat({ React, h, request, Icon, api, Modal, confi
         await update(row, change); await refresh();
         if (change.archived && row.id === chat?.id) setArchived(true);
         if (change.archived === false) setArchived(false);
+      });
+    }
+    function moveToReception(row) {
+      return run('正在移动对话…', async () => {
+        const unsent = row.id === chat?.id ? { draft, attached } : drafts.current.get(row.id);
+        if (unsent?.draft?.trim() || unsent?.attached?.length) throw Error('请先处理该对话的未发送草稿，再移动。');
+        await update(row, { scope: 'reception' });
+        if (chat?.id === row.id) {
+          setChat(null); setDraft(''); setAttached([]); setFailed(null);
+        }
+        await refresh();
+        setNotice('已移到「消息与回复」的侧聊。');
       });
     }
     async function removeConversation(row) {
@@ -427,8 +637,10 @@ export function createAssistantChat({ React, h, request, Icon, api, Modal, confi
       phase || notice ? h('p', { className: 'lc-status', role: 'status' }, phase || notice) : null,
       error ? h('p', { className: 'lc-error', role: 'alert' }, error) : null);
     const uploadButton = button(h(React.Fragment, null, icon('upload'), '上传文件'), () => picker.current.click(), { className: 'lc-action', disabled: busy });
-    const compose = h(ChatComposer, { isActive, busy, draft, setDraft, attachments: attached, remove: id => setAttached(values => values.filter(file => file.id !== id)),
-      providers: models, model, setModel, mode, modes, setMode, input, onSubmit: () => submit(), pick: () => picker.current.click(), openLibrary: () => switchView('library'), openTool: setTool, upload, feedback: setError,
+    const compose = h(ChatComposer, { isActive, busy, draft, setDraft, attachments: attached, remove: ids => setAttached(values => values.filter(file => !ids.includes(file.id))),
+      providers: models, model, setModel, input, onSubmit: () => submit(), pick: () => picker.current.click(),
+      pickFolder: () => folderPicker.current.click(), openLibrary: () => switchView('library'),
+      openOrder: () => { setOrderActive(true); setOrderOpen(true); }, upload, feedback: setError,
       generating: Boolean(job), stopping, stop,
     });
     function useToolText(value, format) {
@@ -436,10 +648,17 @@ export function createAssistantChat({ React, h, request, Icon, api, Modal, confi
       const addition = format === 'raw' ? value : code;
       if (draft.length + addition.length > 15998) throw new Error('当前草稿和工具内容超过 16000 字，请先精简草稿。');
       setTool(null);
-      setMode('chat');
       switchView('chat');
       setDraft(draft ? draft+'\n\n'+addition : addition);
       requestAnimationFrame(() => input.current?.focus());
+    }
+
+    function saveDocument(file) {
+      return run('正在准备文件…', async () => {
+        const payload = await request(library + '/' + file.id + '/download');
+        const result = await request(chats + '/save-output', 'POST', payload);
+        if (result.saved) setNotice('已保存 ' + file.name);
+      });
     }
 
     function libraryBody() {
@@ -450,10 +669,8 @@ export function createAssistantChat({ React, h, request, Icon, api, Modal, confi
           preview.image?h('img',{className:'lc-preview-image',src:preview.image,alt:file.name}):h('pre',{className:'lc-preview-text'},preview.text || '原件已保存，没有可读取的文字。'),
           preview.pages>1?h('div',{className:'lc-controls'},button('上一页',()=>showPreview(file,preview.page-1),{disabled:busy||preview.page<=1}),h('span',null,preview.page+' / '+preview.pages),button('下一页',()=>showPreview(file,preview.page+1),{disabled:busy||preview.page>=preview.pages})):null,
           file.kind==='image'?h('label',{className:'lc-caption'},'图片说明',h('input',{value:description,placeholder:'可选，用于知识库检索',maxLength:2000,onChange:e=>setDescription(e.target.value)})):null,
-          h('div',{className:'lc-controls'},button('用于聊天',()=>{setMode('chat');addAttachment(file);switchView('chat');},{disabled:busy||(!attached.some(f=>f.id===file.id)&&attached.length>=4)}),
-            ['xlsx','csv'].includes(file.extension)?button('表格核算',()=>setTool({kind:'office',fileId:file.id}),{className:'lc-action',disabled:busy}):null,
-            sourceFiles.has(file.extension)&&preview.pages===1?button('在编程工具打开',()=>setTool({kind:'code',language:file.extension,
-              title:file.name.replace(/\.[^.]+$/u,''),text:preview.text}),{className:'lc-action',disabled:busy}):null,
+          h('div',{className:'lc-controls'},button('用于聊天',()=>{addAttachment(file);switchView('chat');},{disabled:busy||(!attached.some(f=>f.id===file.id)&&attached.length>=maxAttachments)}),
+            button('保存原件',()=>saveDocument(file),{className:'lc-action',disabled:busy}),
             h('select',{'aria-label':'目标知识库',value:agent,disabled:busy,onChange:e=>setAgent(e.target.value)},agents.map(a=>h('option',{key:a.id,value:String(a.id)},a.name))),
             button(included?'已加入知识库':'加入知识库',()=>promote(file),{className:'lc-primary',disabled:busy||included||!agent})),status);
       }
@@ -469,6 +686,7 @@ export function createAssistantChat({ React, h, request, Icon, api, Modal, confi
     function conversationMenu(row) {
       const actions = [
         ['重命名', () => setEditor({ row, value: row.title })],
+        ['移到接待侧聊', () => moveToReception(row)],
         [row.pinned ? '取消置顶' : '置顶', () => changeConversation(row, { pinned: !row.pinned })],
         [row.archived ? '取消归档' : '归档', () => changeConversation(row, { archived: !row.archived })],
         ['删除', () => removeConversation(row)],
@@ -477,9 +695,9 @@ export function createAssistantChat({ React, h, request, Icon, api, Modal, confi
     }
     function section(label, items) {
       return items.length ? h(React.Fragment, { key: label }, h('h3', null, label), items.map(row =>
-        h('div', { key: row.id, className: 'lc-conversation', 'data-current': !libraryOpen && chat?.id === row.id },
+        h('div', { key: row.id, className: 'lc-conversation', 'data-current': view === 'chat' && chat?.id === row.id },
           button(h(React.Fragment, null, row.pinned ? glyph('pin') : null, h('span', null, row.title)), () => select(row.id),
-            { title: row.title, 'aria-current': !libraryOpen && chat?.id === row.id ? 'page' : undefined, disabled: busy }),
+            { title: row.title, 'aria-current': view === 'chat' && chat?.id === row.id ? 'page' : undefined, disabled: busy }),
           conversationMenu(row)))) : null;
     }
     function renderMessage(message) {
@@ -488,23 +706,37 @@ export function createAssistantChat({ React, h, request, Icon, api, Modal, confi
       const precedingUser = message.replyTo && messages.find(item => item.id === message.replyTo && item.role === 'user');
       const stamp = message.createdAt && timeLabel.format(new Date(message.createdAt));
       const sources = webSources(message.sources);
+      const knowledgeSources = message.knowledgeSources || [];
       const allowedLinks = message.mode === 'search' || message.mode === 'research' ? new Set(sources.map(source => source.url)) : undefined;
       const attachments = message.attachments?.map(reference => {
         const file = files.find(item => item.id === reference.id) || { ...reference, imported: [] };
         return button(h(React.Fragment, null, file.thumbnail ? h('img', { src: file.thumbnail, alt: '' }) : icon('book'), h('span', null, file.name)),
-          () => showPreview(file), { className: 'lc-file-chip', key: file.id, disabled: busy, title: file.name });
+          () => showPreview(file), { className: 'lc-file-chip', key: file.id, disabled: busy, title: file.relativePath || file.name });
       });
       return h(React.Fragment, { key: message.id },
         h('article', { className: 'lc-message ' + message.role, 'aria-label': isUser ? '你' : 'LumaFlow', 'data-stale': Boolean(message.stale) },
           isUser ? null : h(Completion, { message }),
-          attachments?.length ? h('div', { className: 'lc-chips' }, attachments) : null,
-          isUser ? h('p', { className: 'lc-bubble' }, message.text) :
-            h('div', { className: 'lc-answer' }, renderAnswer(h, message.text, { link: openLink, copy, allowedLinks,
+          attachments?.length ? (message.attachments.some(file => file.relativePath)
+            ? h('details', { className: 'lc-attached-files' }, h('summary', null, glyph('folder'), '附件 · ' + attachments.length + ' 个文件'),
+              h('div', { className: 'lc-chips' }, attachments))
+            : h('div', { className: 'lc-chips' }, attachments)) : null,
+          isUser ? h('div', { className: 'lc-bubble lf-markdown' }, renderAnswer(h, message.text, { link: openLink, copy })) :
+            h('div', { className: 'lc-answer lf-markdown' }, renderAnswer(h, message.text, { link: openLink, copy, allowedLinks,
               editCode: (text,language) => setTool({ kind:'code',text,language }), busy })),
+          message.productGalleries?.map(product => h(ChatProductGallery, { key: product.images[0].route, product,
+            order: cart })),
+          message.artifact ? button(h(React.Fragment, null, glyph('download'), h('span', null, message.artifact.name)),
+            () => saveDocument(message.artifact), { className: 'lc-file-chip lc-artifact', disabled: busy, title: '保存 ' + message.artifact.name }) : null,
+          knowledgeSources.length ? h('details', { className: 'lc-sources' },
+            h('summary', null, icon('book'), h('span', null, '知识库来源 · ' + knowledgeSources.length), glyph('down')),
+            h('ol', null, knowledgeSources.map(source => h('li', { key: source.number, value: source.number },
+              h('div', { className: 'lc-local-source' }, h('span', { className: 'lc-source-number' }, '知识库' + source.number),
+                h('span', { className: 'lc-source-label' }, h('strong', null, source.title),
+                  source.locator && source.locator !== source.title ? h('small', null, source.locator) : null)))))) : null,
           sources.length ? h('details', { className: 'lc-sources' },
             h('summary', null, glyph('globe'), h('span', null, '网页来源 · ' + sources.length), glyph('down')),
             h('ol', null, sources.map(source => h('li', { key: source.url, value: source.number },
-              button(h(React.Fragment, null, h('span', { className: 'lc-source-number', 'aria-hidden': true }, source.number),
+              button(h(React.Fragment, null, h('span', { className: 'lc-source-number', 'aria-hidden': true }, message.knowledgeSources ? '网页' + source.number : source.number),
                 h('span', { className: 'lc-source-label' }, h('strong', null, source.title),
                   h('small', null, new URL(source.url).hostname)), glyph('external')),
               () => openLink(source.url), { title: source.url }))))) : null,
@@ -529,14 +761,16 @@ export function createAssistantChat({ React, h, request, Icon, api, Modal, confi
 
     const filtered = (query.trim() ? matches || [] : rows).filter(row => Boolean(row.archived) === archived);
     const railVisible = rail === 'open' || (rail === 'auto' && !compact);
-    return h('div', { className: 'lc-app', 'data-rail': rail, 'data-active': isActive, 'data-visible': visible, ref: app },
+    return h('div', { className: 'lc-app', 'data-rail': catalogOnly ? 'closed' : rail, 'data-catalog-only': catalogOnly, 'data-active': isActive, 'data-visible': visible, ref: app },
       h('link', { rel: 'stylesheet', href: new URL('./assistant-chat.css', import.meta.url).href }),
-      h('input', { ref: picker, type: 'file', multiple: true, accept: accepted, hidden: true, 'aria-label': '选择上传文件',
+      h('input', { ref: picker, type: 'file', multiple: true, accept: accepted.map(ext => '.' + ext).join(','), hidden: true, 'aria-label': '选择上传文件',
         onChange: event => { const list = Array.from(event.target.files); event.target.value = ''; upload(list); } }),
+      h('input', { ref: folderPicker, type: 'file', webkitdirectory: '', multiple: true, hidden: true, 'aria-label': '选择上传文件夹',
+        onChange: event => { const list = Array.from(event.target.files); event.target.value = ''; upload(list, true); } }),
       h('aside', { id: 'lc-rail', className: 'lc-rail', 'aria-label': '聊天侧边栏' },
         h('div', { className: 'lc-brand' }, h('span', { className: 'lc-mark' }, glyph('mark')), h('span', null, 'LumaFlow Chat')),
         button(h(React.Fragment, null, glyph('plus'), '新聊天'), () => select(null), { className: 'lc-new', disabled: busy }),
-        button(h(React.Fragment, null, icon('archive'), '文件库'), () => switchView('library'), { className: 'lc-liblink', 'aria-current': libraryOpen ? 'page' : undefined, disabled: busy }),
+        button(h(React.Fragment, null, icon('archive'), '产品库'), () => switchView('catalog'), { className: 'lc-liblink', 'aria-current': view === 'catalog' ? 'page' : undefined, disabled: busy }),
         h('label', { className: 'lc-search' }, icon('search'), h('input', { ref: search, type: 'search', placeholder: '搜索对话', 'aria-label': '搜索对话', value: query, maxLength: 120, onChange: event => setQuery(event.target.value) })),
         h('div', { className: 'lc-list' },
           archived ? section('已归档', filtered) : [section('置顶', filtered.filter(row => row.pinned)), section('最近对话', filtered.filter(row => !row.pinned))],
@@ -547,18 +781,30 @@ export function createAssistantChat({ React, h, request, Icon, api, Modal, confi
       h('section', { className: 'lc-body' },
         h('header', { className: 'lc-bar' },
           iconButton('panel', '聊天侧边栏', () => setRail(railVisible ? 'closed' : 'open'), { ref: toggle, className: 'lc-icon lc-toggle', 'aria-controls': 'lc-rail', 'aria-expanded': railVisible }),
-          h('span', { className: 'lc-title', title: chat?.title }, libraryOpen ? '文件库' : chat?.title || '新聊天'),
-          !libraryOpen && chat ? conversationMenu(chat) : null,
-          button(h(React.Fragment, null, icon(libraryOpen ? 'chat' : 'archive'), h('span', null, libraryOpen ? '返回聊天' : '文件库')),
-            () => switchView(libraryOpen ? 'chat' : 'library'), { className: 'lc-barlink', disabled: busy })),
-        libraryOpen ? libraryBody() :
+          h('span', { className: 'lc-title', title: chat?.title }, view === 'catalog' ? '产品库' : libraryOpen ? '文件库' : chat?.title || '新聊天'),
+          view === 'chat' && chat ? conversationMenu(chat) : null,
+          button(h(React.Fragment, null, icon(view !== 'chat' ? 'chat' : 'archive'), h('span', null, view !== 'chat' ? '返回聊天' : '产品库')),
+            () => switchView(view !== 'chat' ? 'chat' : 'catalog'), { className: 'lc-barlink', disabled: busy })),
+        catalogOnly || view === 'catalog' ? h(ProductCatalog, { order: cart, status, showHistory: openOrderHistory, showCart: () => setOrderOpen(true) }) : libraryOpen ? libraryBody() :
           h('div', { className: 'lc-stage', 'data-empty': !messages.length },
             messages.length ? h('div', { className: 'lc-messages', ref: stream, role: 'region', 'aria-label': '聊天记录', onScroll: updateScroll },
               h('div', { className: 'lc-flow' }, messages.map(renderMessage))) :
               h('div', { className: 'lc-welcome' }, h('span', { className: 'lc-mark' }, chatGlyph(h, 'mark', 25)), h('h2', null, '今天想聊点什么？')),
             h('div', { className: 'lc-bottom' }, scrolled && messages.length ? iconButton('arrowDown', '跳到最新消息', jumpToEnd, { className: 'lc-icon lc-jump' }) : null,
+              orderActive ? h('div', { className: 'lc-order-bar' },
+                h('span', { role: 'status' }, orderItems.length
+                  ? '购物车 ' + orderItems.length + ' 个配置 · 共 ' + orderItems.reduce((sum, item) => sum + Number(item.quantity), 0) + ' 件'
+                  : '选好配置和数量，勾选商品即可多选'),
+                button('查看购物车', () => setOrderOpen(true), { className: 'lf-button primary' }),
+                button('收起', () => setOrderActive(false), { className: 'lf-button' })) : null,
               status, compose))),
-      tool && isActive ? h(ChatToolDialog, { tool,files,close:()=>setTool(null),upload:()=>picker.current.click(),useInChat:useToolText,setNotice }) : null,
+      historyOpen && isActive ? h(OrderHistory, { close:() => setHistoryOpen(false), select:o => {setHistoryOpen(false); setExistingOrder(o);} }) : null,
+      existingOrder && isActive ? h(SalesOrderDialog, { key:existingOrder.id, open:true, direct:true, initialOrder:existingOrder,
+        close:() => {setExistingOrder(null); setHistoryOpen(true);}, items:existingOrder.items,
+        setItems:update => setExistingOrder(o => ({ ...o, items:update(o.items) })) }) : null,
+      directItems && isActive ? h(SalesOrderDialog, { key: 'direct', open: true, direct: true, close: () => setDirectItems(null), items: directItems, setItems: setDirectItems }) : null,
+      isActive && orderOpen ? h(SalesOrderDialog, { open: true, history: openOrderHistory, close: () => setOrderOpen(false), items: orderItems, setItems: setOrderItems, browse: () => switchView('catalog') }) : null,
+      tool && isActive ? h(ChatToolDialog, { tool, close: () => setTool(null), useInChat: useToolText, setNotice }) : null,
       editor && isActive ? h(Modal, { title: editor.message ? '编辑消息' : '重命名对话', onClose: () => setEditor(null), busy, initialFocus: '[data-chat-edit]' },
         h('form', { id: 'lc-editor', className: 'lc-editor', onSubmit: event => { event.preventDefault(); saveEditor(); } },
           h('label', null, editor.message ? '消息内容' : '对话名称',

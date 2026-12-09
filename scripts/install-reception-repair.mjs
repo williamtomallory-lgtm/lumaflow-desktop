@@ -206,6 +206,12 @@ export async function installReceptionRepair(root, unpacked = path.join(root, 'a
     renderer=once(renderer,'  }, [state.timeline]);','  }, [state.timeline,state.phase]);');
     await fs.writeFile(rendererPath,renderer);
   }
+  if (!renderer.includes('lumaFeatures().ReceptionModelPicker')) {
+    renderer=once(renderer,"  const [runtimeAction, setRuntimeAction] = reactExports.useState(null);","  const [receptionModelSaving,setReceptionModelSaving] = reactExports.useState(false);\n  const [runtimeAction, setRuntimeAction] = reactExports.useState(null);");
+    renderer=once(renderer,"disabled: runtimeAction !== null || proactiveTaskBlocksAutoReply || !state.isRunning && permissionStartBlocked,","disabled: runtimeAction !== null || proactiveTaskBlocksAutoReply || !state.isRunning && (permissionStartBlocked || receptionModelSaving),");
+    renderer=once(renderer,"              /* @__PURE__ */ jsxRuntimeExports.jsxs(\"div\", { className: \"mode-picker-wrap\", ref: modePickerRef, children: [","              state.platform === \"wechat\" ? jsxRuntimeExports.jsx(lumaFeatures().ReceptionModelPicker,{disabled:state.isRunning || runtimeAction !== null,onSaving:setReceptionModelSaving}) : null,\n              /* @__PURE__ */ jsxRuntimeExports.jsxs(\"div\", { className: \"mode-picker-wrap\", ref: modePickerRef, children: [");
+    await fs.writeFile(rendererPath,renderer);
+  }
   await installWechatResponsiveness(root, native, assets);
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await installReceptionRepair(path.resolve(import.meta.dirname, '..'));

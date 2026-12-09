@@ -211,6 +211,13 @@ function redact(message, provider) {
 }
 
 async function invoke(messages, { config = {}, signal, json = false, onText } = {}) {
+  if (config.receptionVisionConfig && messages.some(m=>m.content.some(p=>p.type==='image_url'))) {
+    const visionConfig = config.receptionVisionConfig;
+    if (!poolConfiguration(visionConfig).enabled && selectProvider(visionConfig).supportsVision===false) {
+      throw new ModelAdapterError('接待文字模型需要搭配可看图的全局连接。请到模型与 API 配置。', 400, 'VISION_MODEL_REQUIRED');
+    }
+    return invoke(messages,{config:visionConfig,signal,json,onText});
+  }
   if (poolConfiguration(config).enabled && !config.provider) {
     const vision = messages.some(message => message.content.some(part => part.type === 'image_url'));
     const candidates = poolCandidates(config, vision);
@@ -500,7 +507,7 @@ function afterLastReply(tail,receipt){
   }
   return pending
 }
-export async function handleReply({ lastGroupReceipt, reviewedGroupPreview=false, requestBody, customerMessage, platform = 'wechat', agent = {}, rule = {}, knowledge = [], retrieveKnowledge, recommendLighting, onObservation, onPreview, resources = [], memories = [], config = {}, signal } = {}) {
+export async function handleReply({ privateTextPreview=false, lastGroupReceipt, reviewedGroupPreview=false, requestBody, customerMessage, platform = 'wechat', agent = {}, rule = {}, knowledge = [], retrieveKnowledge, recommendLighting, onObservation, onPreview, resources = [], memories = [], config = {}, signal } = {}) {
   const started = performance.now();
   const localContext = requestBody?.local_context ?? requestBody?.metadata ?? {};
   let retrieval;
@@ -590,7 +597,7 @@ export async function handleReply({ lastGroupReceipt, reviewedGroupPreview=false
   let parsed;
   try { parsed=parseDecision(generated.text,{resources:available,agent}); }
   catch(error) {
-    const directed=reviewedGroupPreview || (retrieval?.decision==='reply' && retrieval.group_address==='self_request');
+    const directed=(privateTextPreview && typeof customerMessage==='string' && localContext.operation_mode==='assisted') || reviewedGroupPreview || (retrieval?.decision==='reply' && retrieval.group_address==='self_request');
     if(error.code!=='INVALID_DECISION' || !directed || skipGroup || !title || !question || !inScope(rule,title))throw error;
     // Retry a malformed composition without copying the failed output into WeChat.
     const retry=await invoke([

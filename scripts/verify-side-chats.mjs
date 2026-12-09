@@ -2,9 +2,13 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { createLocalServer } from '../server/app-server.mjs';
 const root = path.resolve(import.meta.dirname, '..'), require = createRequire(import.meta.url);
 const { _electron } = require(require.resolve('playwright-core', { paths: [root, path.resolve(root, '../rea-runtime')] }));
-const env = { ...process.env, YIJIAN_LOCAL_TOKEN: (await fs.readFile(path.join(root, 'data/local-token.txt'), 'utf8')).trim(), LUMAFLOW_TEST_PROFILE: path.join(root, 'verification/side-chats-profile') }; delete env.ELECTRON_RUN_AS_NODE;
+const profile = await fs.mkdtemp(path.join(root, 'verification/side-chats-profile-'));
+const server = createLocalServer({ dataDirectory: path.join(profile, 'service'), port: 0 });
+await server.listen();
+const env = { ...process.env, YIJIAN_LOCAL_TOKEN: server.store.token, LUMAFLOW_TEST_PROFILE: profile, LUMAFLOW_TEST_SERVER: 'http://127.0.0.1:' + server.server.address().port }; delete env.ELECTRON_RUN_AS_NODE;
 const report = { status: 'FAIL', checks: [], messagesSent: false, syntheticOnly: true }, errors = [];
 let app, page;
 try {
@@ -13,32 +17,100 @@ try {
   assert.equal((await page.evaluate(() => window.lumaflow.getState())).isRunning, false);
   await app.evaluate(({ ipcMain }, file) => {
     const { createLocalChatsService } = process.getBuiltinModule('module').createRequire(file)(file);
-    const store = { state: { localChats: [] }, save() {} }; globalThis.__sideChatStore = store;
+    const store = { state: { localChats: [{ id:'11111111-2222-4333-8444-555555555555', title:'独立 Chat 测试', messages:[], createdAt:1, updatedAt:1, revision:1 }] }, save() {} }; globalThis.__sideChatStore = store;
     const service = createLocalChatsService({ store, generate: async messages => ({ text: '合成回复：' + messages.at(-1).text, model: 'synthetic' }) });
     const previous = ipcMain._invokeHandlers.get('local:workspace-request'); ipcMain.removeHandler('local:workspace-request');
-    ipcMain.handle('local:workspace-request', async (event, payload) => { if (!payload.route.startsWith('/local/chats')) return previous(event, payload); try { return { status: true, data: await service.handle({ pathname: payload.route, method: payload.method || 'GET', body: payload.body }) }; } catch (error) { return { status: false, msg: error.message }; } });
+    ipcMain.handle('local:workspace-request', async (event, payload) => {
+      const route = new URL(payload.route, 'http://localhost');
+      if (!route.pathname.startsWith('/local/chats') || /^\/local\/chats\/(?:models|library)(?:\/|$)/.test(route.pathname)) {
+        return previous(event, payload);
+      }
+      try { return { status: true, data: await service.handle({ pathname: route.pathname, query: route.searchParams, method: payload.method || 'GET', body: payload.body }) }; }
+      catch (error) { return { status: false, msg: error.message }; }
+    });
   }, path.join(root, 'server/local-chats-service.mjs'));
-  await page.reload(); await page.locator('.lf-sidechat-sidebar').waitFor();
-  const main = page.locator('.lf-runtime-page'); assert.equal(await main.locator('.lf-inbox-rail').count(), 0); assert.equal(await page.getByRole('button', { name: '会话分类', exact: true }).count(), 0); await main.locator('.lf-chat-welcome').waitFor();
+  await page.reload();
+  const main = page.locator('.lf-runtime-page'); assert.equal(await main.locator('.lf-inbox-rail:visible').count(), 0); assert.equal(await page.getByRole('button', { name: '会话分类', exact: true }).count(), 0); await main.locator('.lf-chat-welcome').waitFor();
+  const globalNav = page.locator('.settings-nav');
+  const navigation = main.locator('.lf-sidechat-sidebar');
+  const workspace = page.getByRole('button',{name:'工作空间',exact:true});
+  const showNavigation = page.getByRole('button',{name:'展开工作空间侧栏',exact:true});
+  const records = page.getByRole('button',{name:'对话记录',exact:true});
+  await globalNav.waitFor();
+  assert.equal(await navigation.isVisible(), false);
+  await globalNav.getByRole('button',{name:'Chat',exact:true}).click();
+  await globalNav.waitFor({state:'hidden'}); await page.locator('.lc-rail').waitFor();
+  await page.getByRole('button',{name:'聊天侧边栏',exact:true}).click();
+  await page.locator('.lc-rail').waitFor({state:'hidden'});
+  await page.getByRole('button',{name:'聊天侧边栏',exact:true}).click();
+  await page.locator('.lc-rail').waitFor();
+  await page.getByRole('textbox',{name:'聊天消息',exact:true}).fill('测试保留 Chat 草稿');
+  await page.screenshot({path:path.join(root,'verification/workspace-chat-focus.png')});
+  await workspace.click();
+  await globalNav.waitFor(); await navigation.waitFor({state:'hidden'});
+  await page.waitForFunction(() => {
+    const target = document.querySelector('.settings-nav [aria-current="page"]');
+    const indicator = document.querySelector('.lf-nav-indicator');
+    return target && indicator && Math.abs(indicator.getBoundingClientRect().top - target.getBoundingClientRect().top) < 2;
+  });
+  await page.screenshot({path:path.join(root,'verification/workspace-home-layout.png')});
+  await globalNav.getByRole('button',{name:'Chat',exact:true}).click();
+  assert.equal(await page.getByRole('textbox',{name:'聊天消息',exact:true}).inputValue(),'测试保留 Chat 草稿');
+  await workspace.click(); await globalNav.waitFor();
+  await globalNav.getByRole('button',{name:'消息与回复',exact:true}).click();
+  await globalNav.waitFor({state:'hidden'}); await navigation.waitFor();
+  await records.click(); await navigation.waitFor({state:'hidden'});
+  await records.click(); await navigation.waitFor();
+  await showNavigation.click(); await globalNav.waitFor();
+  assert.equal(await navigation.isVisible(),true);
+  await page.getByRole('button',{name:'收起工作空间侧栏',exact:true}).click();
+  await globalNav.waitFor({state:'hidden'});
+  await page.screenshot({path:path.join(root,'verification/workspace-reception-focus.png')});
+  await showNavigation.click();
+  report.checks.push('Startup and workspace home layout, automatic Chat and reception layout, independent manual sidebar controls');
+  await navigation.getByRole('group', {name:'接待记录', exact:true}).getByRole('button',{name:'主对话',exact:true}).waitFor();
+  assert.equal(await navigation.getByRole('button',{name:'聊天整理',exact:true}).count(),0);
+  await globalNav.getByRole('button', { name:'聊天整理', exact:true }).click();
+  const archivePage = page.getByRole('region', { name:'聊天整理', exact:true });
+  await archivePage.getByRole('heading',{name:'聊天整理',exact:true}).waitFor();
+  assert.equal(await page.locator('.lf-sidechat-sidebar:visible').count(),0);
+  assert.equal(await page.locator('.lf-inbox-rail:visible').count(),1);
+  await archivePage.getByRole('tab',{name:'导入整理',exact:true}).click();
+  await archivePage.getByRole('tab',{name:'接待记录',exact:true}).click();
+  await page.screenshot({ path: path.join(root, 'verification/side-chats-standalone-archive.png') });
+  await globalNav.getByRole('button',{name:'消息与回复',exact:true}).click();
+  await navigation.getByRole('button',{name:'命名主对话',exact:true}).click();
+  const primaryName = page.getByRole('dialog', {name:'命名主对话',exact:true});
+  await primaryName.getByLabel('对话名称').fill('12 月接待主会话');
+  await primaryName.getByRole('button',{name:'保存',exact:true}).click();
+  await main.locator('.lf-chat-conversation-heading').getByText('12 月接待主会话',{exact:true}).waitFor();
+  assert.equal(await app.evaluate(() => globalThis.__sideChatStore.state.receptionMainTitle), '12 月接待主会话');
+  assert.equal(await navigation.getByText('独立 Chat 测试',{exact:true}).count(),0);
   await page.screenshot({ path: path.join(root, 'verification/side-chats-home.png') }); report.checks.push('Simple main home has ordinary conversation history and no customer/group classification controls');
-  await page.getByRole('button', { name: '新建本地对话', exact: true }).click(); const create = page.getByRole('dialog', { name: '新建本地对话', exact: true }); await create.getByLabel('对话名称').fill('合成其他对话'); await create.getByRole('button', { name: '创建对话', exact: true }).click(); await create.waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: '新建本地对话', exact: true }).click(); const create = page.getByRole('dialog', { name: '新建本地对话', exact: true }); const expectedDate = await page.evaluate(() => new Intl.DateTimeFormat('sv-SE', { timeZone:'Asia/Shanghai', year:'numeric', month:'2-digit', day:'2-digit' }).format());
+  assert.equal(await create.getByLabel('对话名称').inputValue(), expectedDate);
+  await create.getByLabel('对话名称').fill('合成其他对话'); await create.getByRole('button', { name: '创建对话', exact: true }).click(); await create.waitFor({ state: 'hidden' });
   const local = page.getByRole('region', { name: '本地对话', exact: true }); await local.getByRole('heading', { name: '合成其他对话', exact: true }).waitFor();
   await local.getByLabel('本地对话消息').fill('合成用户问题'); await local.getByLabel('本地对话消息').evaluate(element => { for (let index = 0; index < 2; index++) element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true })); }); await local.getByText('合成回复：合成用户问题', { exact: true }).waitFor();
-  assert.equal(await app.evaluate(() => globalThis.__sideChatStore.state.localChats[0].messages.length), 2);
+  assert.equal(await app.evaluate(() => globalThis.__sideChatStore.state.localChats.find(chat => chat.scope==='reception').messages.length), 2);
   await local.getByRole('button', { name: '重命名', exact: true }).click(); const rename = page.getByRole('dialog', { name: '重命名对话', exact: true }); await rename.getByLabel('对话名称').fill('合成已改名对话'); await rename.getByRole('button', { name: '保存', exact: true }).click(); await rename.waitFor({ state: 'hidden' });
   await local.locator('.lf-local-message.user').getByRole('button', { name: '编辑消息', exact: true }).click(); const edit = page.getByRole('dialog', { name: '编辑本地消息', exact: true }); await edit.getByLabel('消息内容').fill('本地修改后的问题'); await edit.getByRole('button', { name: '保存', exact: true }).click(); await edit.waitFor({ state: 'hidden' });
   await local.getByText('本地修改后的问题', { exact: true }).waitFor(); assert.match(await local.innerText(), /原问题已编辑/); assert.match(await local.innerText(), /合成用户问题/);
-  await local.getByLabel('本地对话消息').fill('尚未发送的草稿'); await page.locator('.lf-sidechat-sidebar').getByRole('button', { name: '主对话', exact: true }).click(); await main.locator('.lf-chat-welcome').waitFor();
+  await local.getByLabel('本地对话消息').fill('尚未发送的草稿'); await page.locator('.lf-sidechat-sidebar').getByRole('button', { name: '12 月接待主会话', exact: true }).click(); await main.locator('.lf-chat-welcome').waitFor();
   await page.locator('.lf-sidechat-item').filter({ hasText: '合成已改名对话' }).click(); assert.equal(await local.getByLabel('本地对话消息').inputValue(), '尚未发送的草稿');
   await page.screenshot({ path: path.join(root, 'verification/side-chats-editor.png') }); report.checks.push('Create, real service generation contract, rename, local editing, original reply reference and per-chat draft retention');
   await local.locator('.lf-local-message.assistant').getByRole('button', { name: '删除消息', exact: true }).click(); const deletion = page.getByRole('dialog', { name: '删除这条本地消息', exact: true }); await deletion.getByRole('button', { name: '取消', exact: true }).click(); await deletion.waitFor({ state: 'hidden' }); assert.equal(await local.locator('.lf-local-message').count(), 2);
   await local.locator('.lf-local-message.assistant').getByRole('button', { name: '删除消息', exact: true }).click(); await deletion.getByRole('button', { name: '删除消息', exact: true }).click(); await deletion.waitFor({ state: 'hidden' }); await local.locator('.lf-local-message.assistant').waitFor({ state: 'hidden' });
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1080, 800)); await page.getByRole('button', { name: '对话记录', exact: true }).click(); const picker = page.getByRole('dialog', { name: '对话记录', exact: true }); await picker.waitFor(); await picker.getByRole('button', { name: '主对话', exact: true }).click(); await picker.waitFor({ state: 'hidden' }); await main.locator('.lf-chat-welcome').waitFor();
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1080, 800)); await page.getByRole('button', { name: '对话记录', exact: true }).click(); const picker = page.getByRole('dialog', { name: '对话记录', exact: true }); await picker.waitFor(); await picker.getByRole('button', { name: '12 月接待主会话', exact: true }).click(); await picker.waitFor({ state: 'hidden' }); await main.locator('.lf-chat-welcome').waitFor();
   report.checks.push('Delete cancellation and deletion, compact history drawer and return to the main chat');
   const actual = await page.evaluate(() => window.lumaflow.getState());
-  await app.evaluate(({ BrowserWindow }, state) => { const contents = BrowserWindow.getAllWindows()[0].webContents; const send = contents.send.bind(contents); contents.send = (channel, ...args) => channel === 'runtime:state' ? undefined : send(channel, ...args); send('runtime:state', state); }, { ...actual, isRunning: true, operationMode: 'assisted', pendingReplyAvailable: true, currentConversation: '合成客户', composerContents: [{ kind: 'text', text: '合成草稿' }], timeline: [{ id: 'reply-link-test', conversation: '合成客户', createdAt: new Date().toISOString(), incomingMessage: '合成对应来信', incomingMessages: [{ id: 'incoming-link-test', text: '合成对应来信', time: '10:00' }], contents: [{ kind: 'text', text: '合成对应回复' }], status: 'awaitingConfirmation' }] });
-  const reference = main.getByRole('button', { name: /回复 合成客户 的来信/ }); await reference.waitFor(); assert.match(await reference.innerText(), /合成对应来信/); await reference.click(); await page.screenshot({ path: path.join(root, 'verification/side-chats-main-reply.png') });
+  await app.evaluate(({ BrowserWindow }, state) => { const contents = BrowserWindow.getAllWindows()[0].webContents; const send = contents.send.bind(contents); contents.send = (channel, ...args) => channel === 'runtime:state' ? undefined : send(channel, ...args); send('runtime:state', state); }, { ...actual, isRunning: true, operationMode: 'assisted', pendingReplyAvailable: true, currentConversation: '合成客户', composerContents: [{ kind: 'text', text: '合成草稿' }], timeline: [{ id: 'reply-link-test', conversation: '合成客户', createdAt: new Date().toISOString(), incomingMessage: '合成对应来信', incomingMessages: [{ id: 'incoming-link-test', text: '合成对应来信', time: '10:00' }], contents: [{ kind: 'text', text: '## 合成对应回复\n\n> **说明**\n\n' + '\x60\x60\x60python\nvalue = "ready"\nprint(value)\n\x60\x60\x60' }], status: 'awaitingConfirmation' }] });
+  const reference = main.getByRole('button', { name: /回复 合成客户 的来信/ }); await reference.waitFor(); assert.match(await reference.innerText(), /合成对应来信/); await reference.click();
+  await main.locator('.outgoing-bubble h4').getByText('合成对应回复', { exact:true }).waitFor();
+  await main.locator('.outgoing-bubble .hljs-string').getByText('"ready"',{exact:true}).waitFor();
+  await main.locator('.outgoing-bubble .hljs-variable').getByText('value',{exact:true}).first().waitFor();
+  await page.screenshot({ path: path.join(root, 'verification/side-chats-main-reply.png') });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false); assert.equal((await page.evaluate(() => window.lumaflow.getState())).isRunning, false); assert.deepEqual(errors, []);
   report.checks.push('Main chat replies quote and locate their actual incoming message; native executor remains stopped'); report.status = 'PASS';
 } catch (error) { report.error = error.stack; report.consoleErrors = errors; process.exitCode = 1; await page?.screenshot({ path: path.join(root, 'verification/side-chats-failure.png') }).catch(() => {}); }
-finally { await fs.writeFile(path.join(root, 'verification/side-chats.json'), JSON.stringify(report, null, 2)); console.log(JSON.stringify(report)); if (app) await app.close(); }
+finally { await fs.writeFile(path.join(root, 'verification/side-chats.json'), JSON.stringify(report, null, 2)); console.log(JSON.stringify(report)); if (app) await app.close(); await new Promise(resolve=>server.server.close(resolve)); }

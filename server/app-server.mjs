@@ -17,10 +17,12 @@ import { createInboxService } from './inbox-service.mjs';
 import { messageContext } from './message-context.mjs';
 import { createChatLibrary } from './chat-library.mjs';
 import { createLocalChatsService } from './local-chats-service.mjs';
+import { createProductBrowser } from './chat-product-search.mjs';
+import { createSalesOrderService } from './sales-order.mjs';
 import release from '../release.mjs';
 import { replyPolicy, validateReplyPolicy } from './reply-policy.mjs';
 import { createRecognitionService } from './wechat-recognition-service.mjs';
-import { createReceptionService } from './reception-service.mjs';
+import { createReceptionService, receptionModelConfig } from './reception-service.mjs';
 import { createLightingCatalogSearch } from './lighting-sales.mjs';
 import { createLayaService } from './laya-service.mjs';
 import { layaNavigation } from './laya-navigation.mjs';
@@ -74,6 +76,11 @@ function validateProvider(raw, previous) {
   if (!model) throw fail('请填写模型名称');
   return { id: String(raw.id || randomUUID()), name: String(raw.name || model).trim().slice(0, 120), baseUrl, model, apiStyle,
     supportsVision: raw.supportsVision === undefined ? previous?.supportsVision !== false : raw.supportsVision === true,
+    ...((raw.poolOnly ?? previous?.poolOnly) === true ? { poolOnly: true } : {}),
+    ...((raw.requiresApiKey ?? previous?.requiresApiKey) === true ? { requiresApiKey: true } : {}),
+    ...((raw.freePromotion ?? previous?.freePromotion) === true ? { freePromotion: true } : {}),
+    ...(Number.isSafeInteger(raw.contextTokens ?? previous?.contextTokens) &&
+      (raw.contextTokens ?? previous?.contextTokens) > 0 ? { contextTokens: raw.contextTokens ?? previous?.contextTokens } : {}),
     apiKey: raw.clearApiKey ? '' : (typeof raw.apiKey === 'string' && raw.apiKey && !raw.apiKey.startsWith('••') ? raw.apiKey : previous?.apiKey || '') };
 }
 function publicConfig(config) {
@@ -135,6 +142,8 @@ export function createLocalServer({ dataDirectory = path.join(rootDirectory, 'da
   const inboxService = createInboxService({ store });
   const chatLibrary = createChatLibrary({ store, extractDocument });
   const localChatsService = createLocalChatsService({ store, generate: chatLibrary.generate, references: chatLibrary.references });
+  const browseProducts = createProductBrowser(store);
+  const salesOrders = createSalesOrderService(store);
   let teachingServicePromise;
   const getTeachingService = () => teachingServicePromise ||= createTeachingService({ dataDirectory: store.dataDirectory,
     agentExists: id => state.agents.some(agent => agent.id === id),
@@ -192,6 +201,10 @@ export function createLocalServer({ dataDirectory = path.join(rootDirectory, 'da
     if (p==='/local/reception'||p.startsWith('/local/reception/'))return ok(await receptionService.handle({pathname:p,method,body,signal:req.localAbortSignal}));
     if (p === '/local/inbox' || p.startsWith('/local/inbox/')) return ok(inboxService.handle({ pathname: p, method, query, body }));
     if (p === '/local/chats/models' && method === 'GET') return ok(chatLibrary.models());
+    if (p === '/local/chats/catalog' && method === 'GET') return ok(await browseProducts(query));
+    if (p === '/local/chats/orders/export' && method === 'POST') return ok(await salesOrders.exportOrder(body));
+    if (p === '/local/chats/orders' && method === 'GET') return ok({ orders: salesOrders.list(query.get('q') || '') });
+    if (/^\/local\/chats\/orders\/[a-f0-9-]{36}$/i.test(p) && method === 'GET') return ok(salesOrders.lookup(p.split('/').at(-1)));
     if (p === '/local/chats/library' || p.startsWith('/local/chats/library/')) return ok(await chatLibrary.handle({ pathname: p, method, query, body }));
     if (p === '/local/chats' || p.startsWith('/local/chats/')) return ok(await localChatsService.handle({ pathname: p, method, query, body, signal: req.localAbortSignal }));
     if (p === '/local/knowledge' || p.startsWith('/local/knowledge/') || p === '/local/teaching' || p.startsWith('/local/teaching/')) {
@@ -226,6 +239,7 @@ export function createLocalServer({ dataDirectory = path.join(rootDirectory, 'da
       const saved = state.config.providers.find(item => item.id === (body.providerId || state.config.selectedProviderId));
       const provider = body.provider ? validateProvider(body.provider, saved) : saved;
       if (!provider) throw fail('模型连接不存在');
+      if (provider.requiresApiKey && !provider.apiKey) throw fail('请先在模型与 API 中填写此连接的 API Key。');
       if (body.mode === 'vision' && provider.supportsVision === false) throw fail('此连接未配置图片理解能力。');
       const probeConfig = state.config;
       const savedConnection = !body.provider;
@@ -252,7 +266,12 @@ export function createLocalServer({ dataDirectory = path.join(rootDirectory, 'da
       const modelPool = { enabled: rawPool.enabled, providerIds: [...new Set(rawPool.providerIds)].filter(id => providers.some(provider => provider.id === id)) };
       if (source.modelPool && rawPool.providerIds.some(id => !providers.some(provider => provider.id === id))) throw fail('选择池包含不存在的连接');
       if (modelPool.enabled && !modelPool.providerIds.length) throw fail('请先为自动选择池添加至少一个连接');
-      state.config = { selectedProviderId, providers, modelPool }; store.save();
+      const previousConfig = state.config;
+      state.config = { selectedProviderId, providers, modelPool };
+      const previousWechat = state.wechatReplyProviderId;
+      if (previousWechat && !providers.some(p => p.id===previousWechat)) state.wechatReplyProviderId='';
+      try { store.save(); }
+      catch (error) { state.config = previousConfig; state.wechatReplyProviderId=previousWechat; throw error; }
       return ok({ config: publicConfig(state.config) }, '模型设置已保存在本机');
     }
     if (method === 'POST' && ['/local/providers/test', '/local/test-provider'].includes(p)) {
@@ -467,9 +486,10 @@ export function createLocalServer({ dataDirectory = path.join(rootDirectory, 'da
     }
     if (endpoint === 'reply/responses' && method === 'POST') {
       const platform = supportedPlatform(query.get('platform') || body.platform || 'wechat'); const agent = store.selectedAgent(platform); if (!agent) throw fail('请先选择平台Agent');
-      const provider = state.config.providers.find(item => item.id === state.config.selectedProviderId);
+      const config = platform==='wechat' ? receptionModelConfig(state) : state.config;
+      const provider = config.providers.find(item => item.id === config.selectedProviderId);
       // The CPU Inkling on 2HONG needs longer to read WeChat screenshots.
-      const localInklingCpu = platform === 'wechat' && state.config.modelPool?.enabled !== true
+      const localInklingCpu = platform === 'wechat' && config.modelPool?.enabled !== true
         && provider?.supportsVision === true && ['inkling-2-mini-iq3-xxs','inkling-2-mini-ud-q4-k-m'].includes(provider.model)
         && provider.baseUrl === 'http://127.0.0.1:18080/v1';
       const handler = replyHandler || (await import('./model-adapter.mjs')).handleReply;
@@ -482,12 +502,12 @@ export function createLocalServer({ dataDirectory = path.join(rootDirectory, 'da
           rule: state.rules.find(r=>r.platform===platform), known, laya, preferFirst: true, signal: req.localAbortSignal }) : null;
         if (local) return { local_navigation: local };
         if (!provider) throw fail('本地证据不足，请配置视觉模型以核对会话。', 503);
-        return {local_navigation:await extractUnreadCandidates({requestBody:body,rule:state.rules.find(r=>r.platform===platform),known,config:state.config,signal:AbortSignal.any([AbortSignal.timeout(localInklingCpu ? 175_000 : 8500),req.localAbortSignal])})};
+        return {local_navigation:await extractUnreadCandidates({requestBody:body,rule:state.rules.find(r=>r.platform===platform),known,config,signal:AbortSignal.any([AbortSignal.timeout(localInklingCpu ? 175_000 : 8500),req.localAbortSignal])})};
       }
       if (!provider) throw fail('请先配置模型API', 503);
       if (body.local_context?.observation_only === true) {
         const { extractKnowledgeQuery } = await import('./model-adapter.mjs');
-        const observation=await extractKnowledgeQuery({ requestBody: body, rule: state.rules.find(r => r.platform === platform), config: state.config, signal: AbortSignal.any([AbortSignal.timeout(localInklingCpu ? 175_000 : body.local_context.sync_visible_messages ? 60_000 : 15_000), req.localAbortSignal]) });
+        const observation=await extractKnowledgeQuery({ requestBody: body, rule: state.rules.find(r => r.platform === platform), config, signal: AbortSignal.any([AbortSignal.timeout(localInklingCpu ? 175_000 : body.local_context.sync_visible_messages ? 60_000 : 15_000), req.localAbortSignal]) });
         let sync;
         if(platform==='wechat'&&body.local_context.sync_visible_messages===true&&observation?.visible_messages?.length){
           const {ingestVisibleMessages}=await import('./visible-messages.mjs');
@@ -527,7 +547,7 @@ export function createLocalServer({ dataDirectory = path.join(rootDirectory, 'da
             if(sync.ids.length)record.history_order_at=sync.observedAt+(sync.ids.length+1)/1000;
             record.visible_sync={inserted:sync.inserted,reused:sync.reused};
           },
-          resources: state.resources.filter(r => r.agent_id === agent.id && r.purpose === 'agent'), memories: state.memories.filter(m => m.platform === platform && (!title || m.conversation_title === title)), config: state.config, signal: AbortSignal.any([AbortSignal.timeout(localInklingCpu ? 285_000 : 180_000), req.localAbortSignal]) });
+          resources: state.resources.filter(r => r.agent_id === agent.id && r.purpose === 'agent'), memories: state.memories.filter(m => m.platform === platform && (!title || m.conversation_title === title)), config, signal: AbortSignal.any([AbortSignal.timeout(localInklingCpu ? 285_000 : 180_000), req.localAbortSignal]) });
         record.decision = responseDecision(result); record.latency_ms = Date.now() - started;
         record.model_request_id = result.local_decision?.request_id || '';
         record.conversation_title = title || String(result.local_decision?.conversation || '').slice(0, 300); record.conversation_external_id = body.local_context.conversation_external_id;
@@ -585,6 +605,7 @@ export function createLocalServer({ dataDirectory = path.join(rootDirectory, 'da
     if (path.resolve(dataDirectory) === path.join(rootDirectory, 'data') && laya.status().installed) void laya.start().catch(() => {});
   });
   server.once('close', () => {
+    salesOrders.close();
     inboxService.flushCleanup();
     store.flushMessageHistory();
     laya.stop();

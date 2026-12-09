@@ -1,4 +1,6 @@
 import fs from 'node:fs/promises';
+import { integrateReceptionNavigation } from './reception-navigation.mjs';
+import { integrateWorkspaceLayout } from './workspace-layout.mjs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
@@ -119,6 +121,8 @@ export async function refineLumaFlowUI(root, unpacked) {
   const cancel=taskDialog?.body.body.find(node=>node.type==='FunctionDeclaration'&&node.id.name==='cancel');
   if(!cancel)throw new Error('Task cancellation boundary changed');
   renderer=apply(renderer,[{start:cancel.body.start,end:cancel.body.end,value:`{if(taskClosingRef.current)return;taskClosingRef.current=true;try{if((name2.trim()||audience.trim()||content2.trim()||attachments.length)&&!await lumaFeatures().confirmAction({title:'放弃未保存的任务',description:'尚未创建的任务内容与附件将被放弃。',confirmLabel:'放弃任务'}))return;${renderer.slice(cancel.body.start+1,cancel.body.end-1)}}finally{taskClosingRef.current=false;}}`}]);
+  renderer = integrateReceptionNavigation(renderer);
+  renderer = integrateWorkspaceLayout(renderer);
   renderer = cleanCopy(renderer).replaceAll('window.yijian', 'window.lumaflow');
   ast(renderer);
   await fs.writeFile(rendererPath, renderer);

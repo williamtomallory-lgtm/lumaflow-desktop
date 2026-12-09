@@ -2,10 +2,11 @@ import release from '../release.mjs';
 import { animate, reducedMotion } from './interaction-core.mjs';
 
 import {createAssistantChat} from './assistant-chat.mjs';
+import { chatGlyph } from './chat-message.mjs';
 export function createUnifiedComponents(ui) {
   const AssistantChat=createAssistantChat(ui);
   const { React, h, api, unwrap, Button, Icon, InteractionToolbar, AppearanceSettings, BackgroundTrigger, BackgroundSettings, RecognitionTrigger, WechatWindowTrigger, RuntimeLogScreenTrigger, useBackground } = ui;
-  const labels = { assistantChat:'Chat', chat: '消息与回复', platforms: '平台设置', agents: 'Agent', knowledge: '知识库', tasks: '任务', imports: '聊天整理', reports: '运行数据', plan: '模型与 API', system: '设置' };
+  const labels = { assistantChat:'Chat', productCatalog: '产品库', chat: '消息与回复', platforms: '平台设置', agents: 'Agent', knowledge: '知识库', tasks: '任务', imports: '聊天整理', reports: '运行数据', plan: '模型与 API', system: '设置' };
   const platforms = { wechat: '微信', wecom: '企业微信', qq: 'QQ', whatsapp: 'WhatsApp' };
   function SidebarBrand() {
     return h('div', { className: 'lf-sidebar-brand' }, h('img', { src: new URL('../lumaflow-wordmark.svg', import.meta.url).href, alt: 'LumaFlow' }), h('div', { className: 'lf-brand-caption' }, h('span', null, '微信接待工作空间'), h('span', { className: 'lf-brand-version' }, release.label)));
@@ -26,16 +27,49 @@ export function createUnifiedComponents(ui) {
       h('div', { className: 'lf-tools-popover', onClick: event => { if (event.target.closest('button')) { ref.current.open = false; ref.current.querySelector('summary').focus({ preventScroll: true }); } } },
         h(RuntimeLogScreenTrigger), h(RecognitionTrigger), h(WechatWindowTrigger)));
   }
-  function WorkspaceHeader({ section, runtime, onChat }) {
+  function useWorkspaceLayout(section) {
+    const [layout, setLayout] = React.useState(() => ({ home: section === 'chat', main: true, rail: 'closed' }));
+    const [wide, setWide] = React.useState(() => matchMedia('(min-width: 1180px)').matches);
+    React.useEffect(() => {
+      const media = matchMedia('(min-width: 1180px)');
+      const resize = () => setWide(media.matches);
+      media.addEventListener('change', resize);
+      return () => media.removeEventListener('change', resize);
+    }, []);
+    const railVisible = layout.rail === 'open' || (layout.rail === 'auto' && wide);
+    return {
+      ...layout, wide, railVisible,
+      enter(section) {
+        const focused = section === 'chat' || section === 'assistantChat';
+        setLayout({ home: false, main: !focused, rail: focused ? 'auto' : 'closed' });
+      },
+      goHome: () => setLayout({ home: true, main: true, rail: 'closed' }),
+      toggleMain: () => setLayout(previous => ({ ...previous, main: !previous.main })),
+      setRail: rail => setLayout(previous => ({ ...previous, rail })),
+      toggleRail: () => setLayout(previous => ({ ...previous, rail: railVisible ? 'closed' : 'open' })),
+    };
+  }
+  function WorkspaceHeader({ section, runtime, onChat, onHome, layout }) {
     const { state: background } = useBackground();
+    const navToggle = React.useRef(null);
+    React.useLayoutEffect(() => {
+      if (!layout.main && (!document.activeElement || document.activeElement === document.body)) {
+        navToggle.current?.focus({ preventScroll: true });
+      }
+    }, [layout.main]);
     const state = !runtime?.ready ? '正在读取状态' : runtime.error ? '需要处理' : runtime.running ? runtime.pending ? '有回复待确认' : '正在运行' : '未启动';
-    return h('header', { className: 'lf-workspace-header' }, h('div', { className: 'lf-breadcrumb' }, h('span', null, '工作空间'), h('i', { 'aria-hidden': true }, '/'), h('strong', null, labels[section] || '工作台')),
-      h('div', { className: 'lf-header-actions' }, h(InteractionToolbar, { section }), section === 'chat' ? h(Button, { className: 'lf-inbox-trigger', 'aria-label': '对话记录', title: '主对话与其他本地对话', onClick: () => window.dispatchEvent(new CustomEvent('lf:sidechat-toggle')) }, h(Icon, { name: 'chat', size: 17 }), h('span', null, '对话记录')) : section === 'imports' ? h(Button, { className: 'lf-inbox-trigger', 'aria-label': '会话分类', title: '按客户与群聊查看消息', onClick: () => window.dispatchEvent(new CustomEvent('lf:inbox-toggle', { detail: { page: section } })) }, h(Icon, { name: 'archive', size: 17 }), h('span', null, '会话分类')) : null,
+    const toggleLabel = layout.main ? '收起工作空间侧栏' : '展开工作空间侧栏';
+    return h('header', { className: 'lf-workspace-header' }, h('div', { className: 'lf-breadcrumb' },
+      h('button', { type: 'button', ref: navToggle, className: 'lf-workspace-nav-toggle', onClick: layout.toggleMain,
+        'aria-expanded': layout.main, 'aria-controls': 'lf-workspace-nav', 'aria-label': toggleLabel, title: toggleLabel }, chatGlyph(h, 'panel', 18)),
+      h('button', { type: 'button', className: 'lf-workspace-home', onClick: onHome, title: '返回工作空间首页' }, '工作空间'),
+      h('i', { 'aria-hidden': true }, '/'), h('strong', null, layout.home ? '首页' : labels[section] || '工作台')),
+      h('div', { className: 'lf-header-actions' }, h(InteractionToolbar, { section }), section === 'chat' ? h(Button, { className: 'lf-inbox-trigger', 'aria-label': '对话记录', 'aria-expanded': layout.railVisible, title: layout.railVisible ? '收起对话记录' : '展开对话记录', onClick: layout.toggleRail }, h(Icon, { name: 'chat', size: 17 }), h('span', null, '对话记录')) : null, section === 'imports' ? h(Button, { className: 'lf-inbox-trigger', 'aria-label': '会话分类', title: '按客户与群聊查看消息', onClick: () => window.dispatchEvent(new CustomEvent('lf:inbox-toggle', { detail: { page: section } })) }, h(Icon, { name: 'archive', size: 17 }), h('span', null, '会话分类')) : null,
         h(WorkspaceTools), h(BackgroundTrigger),
         h('span', { className: 'lf-runtime-chip ' + (runtime?.running ? 'running' : '') + (runtime?.error ? ' error' : ''), title: '窗口检测与托管运行分别记录；已打开不代表已登录或已启动托管。' }, h('i'), (platforms[runtime?.platform] || '微信') + ' · ' + (background?.connection?.label || '检测中'), h('b', { className: 'lf-hosting-state' }, state)),
         section !== 'chat' ? h(Button, { onClick: onChat }, runtime?.pending ? '查看待确认回复' : '返回消息') : null));
   }
-  function PersistentPages({ section, runtimePage, children }) {
+  function PersistentPages({ section, runtimePage, children, layout }) {
     const pages = React.useRef(new Map()), container = React.useRef(null), scroll = React.useRef(new Map()), focus = React.useRef(new Map()), focusRequested = React.useRef(false);
     React.useEffect(() => { const request = () => { focusRequested.current = true; }; window.addEventListener('lf:focus-page', request); return () => window.removeEventListener('lf:focus-page', request); }, []);
     React.useLayoutEffect(() => {
@@ -45,10 +79,15 @@ export function createUnifiedComponents(ui) {
       void animate(page, [{ opacity: .65 }, { opacity: 1 }], 150);
       if (focusRequested.current) { focusRequested.current = false; const saved = focus.current.get(section), target = saved?.isConnected && !saved.closest('[hidden]') ? saved : page.querySelector('h2') || page; if (!target.hasAttribute('tabindex') && !target.matches('button,input,select,textarea,a[href]')) target.tabIndex = -1; target.focus({ preventScroll: true }); }
     }, [section]);
-    if (section !== 'chat') pages.current.set(section, section === 'assistantChat' ? h(AssistantChat) : children);
+    const isReception = section === 'chat';
+    const activePage = section === 'productCatalog' ? 'assistantChat' : section;
+    if (!isReception) pages.current.set(activePage, activePage === 'assistantChat' ? h(AssistantChat) : children);
     return h('div', { className: 'lf-unified-pages', ref: container, onScrollCapture: event => { const page = event.target; if (page.classList?.contains('lf-unified-page') && !page.hidden) { scroll.current.set(section, page.scrollTop); container.current.dataset.scrolled = String(page.scrollTop > 8); } }, onFocusCapture: event => { if (event.target.closest('.lf-unified-page')) focus.current.set(section, event.target); } },
-      h('section', { className: 'lf-unified-page lf-runtime-page', hidden: section !== 'chat', 'aria-label': '消息与回复', key: 'chat' }, runtimePage),
-      [...pages.current].map(([name, content]) => h('section', { className: 'lf-unified-page ' + (name === 'plan' ? 'lf-model-page' : ''), hidden: section !== name, 'aria-label': labels[name] || name, key: name }, React.isValidElement(content) ? React.cloneElement(content, { isActive: name === section }) : content)));
+      h('link', { key: 'chat-styles', rel: 'stylesheet', href: new URL('./chat-markdown.css', import.meta.url).href }),
+      h('section', { className: 'lf-unified-page lf-runtime-page', hidden: !isReception, 'aria-label': '消息与回复', key: 'chat' }, runtimePage),
+      [...pages.current].map(([name, content]) => h('section', { className: 'lf-unified-page ' + (name === 'plan' ? 'lf-model-page' : ''), hidden: activePage !== name, 'aria-label': labels[activePage === name ? section : name] || name, key: name },
+        React.isValidElement(content) ? React.cloneElement(content, { isActive: name === activePage,
+          ...(name === 'assistantChat' ? { catalogOnly: section === 'productCatalog', rail: layout.rail, setRail: layout.setRail } : {}) }) : content)));
   }
   function ModelSettingsPanel() {
     const [url, setURL] = React.useState(''), [error, setError] = React.useState(''), [loaded, setLoaded] = React.useState(false), [ready, setReady] = React.useState(false), [attempt, setAttempt] = React.useState(0);
@@ -127,5 +166,5 @@ export function createUnifiedComponents(ui) {
       notice ? h('p', { role: 'status', className: 'lf-notice' }, notice) : null,
       error ? h('p', { role: 'alert', className: 'lf-error' }, error) : null);
   }
-  return { SidebarBrand, WorkspaceHeader, PersistentPages, ModelSettingsPanel, ChatWelcome, SettingsPanel };
+  return { useWorkspaceLayout, SidebarBrand, WorkspaceHeader, PersistentPages, ModelSettingsPanel, ChatWelcome, SettingsPanel };
 }

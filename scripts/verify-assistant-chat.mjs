@@ -47,14 +47,37 @@ try {
   await call('/local/config', 'PUT', { providers: [
     { id: 'local', name: 'Inkling 2 Mini', model: 'inkling-2-mini', baseUrl: modelUrl, supportsVision: false },
     { id: 'freellmapi-gateway', name: '云端网关', model: 'chat-verification-model', baseUrl: modelUrl, supportsVision: true },
+    { id: 'our-free-model-verification', name: 'Our Free Model · Nemotron', model: 'text-only-nemotron', baseUrl: modelUrl,
+      supportsVision: false, poolOnly: true },
+    { id: 'deepseek-free-verification', name: 'DeepSeek V4.1 Flash 无审查版', model: 'dealignai-deepseek-v4.1-flash-uncensored-fp8:free',
+      baseUrl: 'https://api.oneaiapikey.com/v1', supportsVision: false, requiresApiKey: true, freePromotion: true, contextTokens: 1050000 },
   ], selectedProviderId: 'local' });
+  const { chat: citedChat } = await call('/local/chats', 'POST', { title: '双来源验收' });
+  const time = Date.now();
+  const userId = randomUUID();
+  const citedRow = appServer.store.state.localChats.find(row => row.id === citedChat.id);
+  citedRow.providerId = 'freellmapi-gateway';
+  citedRow.messages.push(
+    { id: userId, role: 'user', createdAt: time, text: '这条合成记录有两个出处。' },
+    { id: randomUUID(), role: 'assistant', createdAt: time, replyTo: userId, mode: 'search',
+      text: '## 知识库\n\n尺寸为 43 厘米。[知识库1]\n\n## 网页\n\n标准范围见[网页1](https://example.org/guide)。',
+      knowledgeSources: [{ number: 1, title: '示例规格.txt', locator: '示例规格.txt / 片段1' }],
+      sources: [{ number: 1, title: '公开标准示例', url: 'https://example.org/guide' }],
+    }
+  );
+  appServer.store.save();
   const env = { ...process.env, YIJIAN_LOCAL_TOKEN: appServer.store.token, LUMAFLOW_TEST_PROFILE: profile, LUMAFLOW_TEST_SERVER: origin };
   delete env.ELECTRON_RUN_AS_NODE;
   app = await _electron.launch({ executablePath: path.join(root, 'app/LumaFlow.exe'), env, timeout: 30000 });
   page = await app.firstWindow();
   page.setDefaultTimeout(9000);
   page.on('pageerror', error => report.errors.push(error.message));
-  const size = async (w, height) => app.evaluate(({ BrowserWindow }, [width, h]) => BrowserWindow.getAllWindows()[0].setSize(width, h), [w, height]);
+  const size = async (w, height) => app.evaluate(({ BrowserWindow }, [width, height]) => {
+    const window = BrowserWindow.getAllWindows()[0];
+    window.unmaximize();
+    window.setMinimumSize(540, 550);
+    window.setSize(width, height);
+  }, [w, height]);
   await size(1380, 940);
   await page.locator('.settings-nav').getByRole('button', { name: 'Chat', exact: true }).click();
   const chat = page.locator('.lc-app');
@@ -64,13 +87,76 @@ try {
   const model = chat.getByRole('menu', { name: '聊天模型' });
   await model.getByRole('group', { name: '本地模型' }).waitFor();
   await model.getByRole('group', { name: '在线 API' }).waitFor();
+  assert.equal(await model.getByRole('menuitemradio', { name: /Nemotron/i }).count(), 0);
+  assert.doesNotMatch(await model.innerText(), /支持图片|文档及图片文字/u);
+  assert.equal(await model.getByRole('menuitemradio', { name: /云端自动择优/ }).locator('small').count(), 0);
+  await page.screenshot({ path: path.join(output, 'models-clean.png') });
+  const deepSeek = model.getByRole('menuitemradio', { name: /DeepSeek V4.1 Flash/ });
+  assert.equal(await deepSeek.isDisabled(), true);
+  assert.match(await deepSeek.innerText(), /105 万 token.*需 API Key/u);
   await model.getByRole('menuitemradio', { name: /云端自动择优/ }).click();
   await page.screenshot({ path: path.join(output, 'welcome.png') });
-  check('Desktop entry, empty state and local/online model menu');
+  check('Desktop entry, empty state and cloud-only member hidden from the model picker');
+  await chat.getByRole('button', { name: '双来源验收', exact: true }).click();
+  const cited = chat.locator('.lc-message.assistant');
+  await cited.getByRole('heading', { name: '知识库', exact: true }).waitFor();
+  await cited.getByRole('heading', { name: '网页', exact: true }).waitFor();
+  await cited.getByText('知识库来源 · 1', { exact: true }).click();
+  await cited.getByText('示例规格.txt / 片段1', { exact: true }).waitFor();
+  await cited.getByText('网页来源 · 1', { exact: true }).click();
+  assert.equal(await cited.getByRole('link', { name: '网页1' }).getAttribute('href'), 'https://example.org/guide');
+  await page.screenshot({ path: path.join(output, 'mixed-sources.png') });
+  await chat.getByRole('button', { name: '新聊天', exact: true }).click();
+  check('Knowledge and web evidence have distinct sections and reference lists');
+  assert.equal(await chat.getByRole('radiogroup', { name: '聊天模式' }).count(), 0);
+  const plus = chat.getByRole('button', { name: '添加附件' });
+  await input.fill('5公里等于多少米？');
+  await input.press('Enter');
+  await chat.locator('.lc-message.assistant').getByText('5,000 米', { exact: true }).waitFor();
+  assert.equal(requests.length, 0);
+  await input.fill('今天是星期几？');
+  await input.press('Enter');
+  await chat.locator('.lc-message.assistant').getByText(/\d{4}-\d{2}-\d{2}，星期/u).waitFor();
+  assert.equal(requests.length, 0);
+  await chat.getByRole('button', { name: '新聊天', exact: true }).click();
+  await input.fill('运行这段 Python\n' + '```python\nimport math\nprint(math.factorial(6))\n```');
+  await input.press('Enter');
+  await chat.locator('.lc-message.assistant').getByText('代码运行 · Python', { exact: true }).waitFor();
+  await chat.locator('.lc-message.assistant').getByText('720', { exact: true }).waitFor();
+  await chat.locator('.lc-message.user .lc-code .hljs-keyword').getByText('import', { exact:true }).waitFor();
+  assert.equal(await chat.locator('.lc-message.assistant').getByRole('button', { name:'检查与保存' }).count(),0);
+  assert.equal(requests.length, 0);
+  await input.fill('运行这段 JavaScript\n' + '```javascript\nconsole.log(6 * 7)\n```');
+  await input.press('Enter');
+  await chat.locator('.lc-message.assistant').getByText('代码运行 · JavaScript', { exact: true }).waitFor();
+  await chat.locator('.lc-message.assistant').getByText('42', { exact: true }).waitFor();
+  assert.equal(requests.length, 0);
+  await chat.getByRole('button', { name: '新聊天', exact: true }).click();
+  check('Daily tools and both real code interpreters run from the ordinary composer without calling the model');
+  await plus.click();
+  const addMenu = chat.getByRole('menu', { name: '添加附件' });
+  await addMenu.getByRole('menuitem', { name: /选择文件 / }).waitFor();
+  await addMenu.getByRole('menuitem', { name: /选择文件夹/ }).waitFor();
+  await page.screenshot({ path: path.join(output, 'add-menu.png') });
+  assert.equal(await addMenu.getByRole('menuitem', { name: /搜索|调研/ }).count(), 0);
+  await page.keyboard.press('Escape');
+  const testFolder = path.join(profile, '附件样例');
+  for (let index = 0; index < 6; index++) {
+    const directory = path.join(testFolder, '子目录' + index);
+    await mkdir(directory, { recursive: true });
+    await writeFile(path.join(directory, '同名.txt'), '文件夹合成附件 ' + index);
+  }
+  await plus.click();
+  const chooseFolder = page.waitForEvent('filechooser');
+  await addMenu.getByRole('menuitem', { name: /选择文件夹/ }).click();
+  await (await chooseFolder).setFiles(testFolder);
+  await chat.getByText('附件样例 · 6 个文件').waitFor();
+  await chat.getByRole('button', { name: '移除 附件样例' }).click();
+  check('Attachments-only plus menu and six nested folder files');
 
   await chat.getByRole('button', { name: '添加附件' }).click();
   const upload = page.waitForEvent('filechooser');
-  await chat.getByRole('menuitem', { name: '从电脑上传' }).click();
+  await chat.getByRole('menuitem', { name: /^选择文件 / }).click();
   await (await upload).setFiles([{ name: '灯罩规格.txt', mimeType: 'text/plain', buffer: Buffer.from('灯罩直径 43 厘米') }]);
   await chat.getByRole('button', { name: '移除 灯罩规格.txt' }).waitFor();
   await input.fill('这份灯罩规格写了什么？');
@@ -101,8 +187,10 @@ try {
   check('Bottom composer, real streamed answer, hidden reasoning, stop/retry, attachments in model request and persisted elapsed details');
 
   const answer = chat.locator('.lc-message.assistant');
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true,
+    value: { async writeText(text) { window.chatCopiedText = text; } } }));
   await answer.getByRole('button', { name: '复制消息' }).click();
-  assert.match(await app.evaluate(({ clipboard }) => clipboard.readText()), /规格要点/);
+  await page.waitForFunction(() => window.chatCopiedText?.includes('规格要点'));
   await answer.getByRole('button', { name: '有帮助', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('.lc-message.assistant [aria-label="有帮助"]')?.getAttribute('aria-pressed') === 'true');
   await answer.getByRole('button', { name: '重新生成' }).click();
@@ -147,7 +235,7 @@ try {
   await chat.getByRole('button', { name: '移除 灯罩规格.txt' }).waitFor();
   check('Library preview, explicit knowledge import and reuse as an attachment');
 
-  await size(865, 688);
+  await size(800, 688);
   await page.waitForFunction(() => document.querySelector('.lc-app').clientWidth < 720);
   const toggle = header.getByRole('button', { name: '聊天侧边栏' });
   await toggle.click();

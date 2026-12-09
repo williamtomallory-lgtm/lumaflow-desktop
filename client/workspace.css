@@ -28,4 +28,43 @@
 .lf-history-message-meta{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;color:#53685b;font-size:12px}
 .lf-history-message p{white-space:pre-wrap;margin:8px 0;font-size:14px;line-height:1.7;color:#24382d}
 .lf-history-pagination{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:16px 0;font-size:13px}
+
+.lf-knowledge-result-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.lf-knowledge-result-title strong { overflow-wrap: anywhere; }
+.lf-knowledge-result-title > span { color: #286044; flex: none; font-size: 13px; }
+.lf-product-gallery { margin: 16px 0; }
+.lf-product-gallery-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding-bottom: 8px;
+  color: #4f6056;
+  font-variant-numeric: tabular-nums;
+}
+.lf-product-image {
+  display: grid;
+  justify-items: center;
+  align-items: start;
+  max-height: 52vh;
+  min-height: 120px;
+  overflow: auto;
+  background: #f7f9f8;
+  border: 1px solid #dce4df;
+  border-radius: 10px;
+}
+.lf-product-image img {
+  display: block;
+  max-width: 100%;
+  max-height: calc(52vh - 2px);
+  object-fit: contain;
+}
+.lf-product-image.expanded img { width: 100%; max-height: none; height: auto; }
+.lf-product-image-error { padding: 16px; text-align: center; }
 @media(max-width:850px){.lf-history-browser{grid-template-columns:1fr}.lf-history-list{max-height:280px}.lf-history-messages{max-height:460px}}

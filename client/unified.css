@@ -22,3 +22,21 @@
 @media(max-width:1150px){.lf-unified-shell>.settings-layout{grid-template-columns:188px minmax(0,1fr)}.lf-sidebar-brand{padding-left:7px}.lf-sidebar-brand img{width:146px}.lf-sidebar-brand span{font-size:8px}.lf-unified-shell .settings-nav{padding-left:9px;padding-right:9px}.lf-unified-shell .settings-nav>button{padding:0 10px;font-size:11.5px}.lf-workspace-header{padding:0 23px}.lf-unified-page{padding:24px}.lf-unified-shell .lf-recording-bar{left:202px}.lf-chat-conversation-heading span{max-width:180px}.lf-chat-quick-actions>button{padding:16px 14px}}
 @media(max-height:780px){.lf-sidebar-brand{height:69px;min-height:69px;gap:5px}.lf-unified-shell .settings-nav{padding-top:8px;padding-bottom:8px;gap:2px}.lf-unified-shell .settings-nav>button{height:35px;min-height:35px}.lf-chat-welcome{padding-top:14px;padding-bottom:14px}.lf-chat-welcome-main>img{width:36px;height:36px;margin-bottom:10px}.lf-chat-welcome h2{font-size:22px;margin-top:9px}.lf-chat-quick-actions{margin-top:19px}.lf-chat-mode-note{margin-top:16px}.lf-runtime-page>.app-shell{grid-template-rows:53px minmax(0,1fr) auto}.lf-runtime-page .composer-dock{padding-bottom:15px}}
 @media(max-width:1000px){.lf-unified-shell>.settings-layout{grid-template-columns:174px minmax(0,1fr)}.lf-sidebar-brand img{width:137px}.lf-sidebar-brand span{font-size:7.5px}.lf-workspace-header{padding:0 20px}.lf-breadcrumb{gap:7px;font-size:10px}.lf-runtime-chip{font-size:9px}.lf-header-actions{gap:7px}.lf-header-actions>.lf-button{font-size:10px}.lf-chat-conversation-heading span{max-width:120px}.lf-runtime-page .topbar{padding:0 22px}.lf-runtime-page .timeline{padding:20px}.lf-chat-welcome{padding-left:10px;padding-right:10px}.lf-chat-quick-actions{gap:8px}.lf-chat-quick-actions>button{padding:14px 11px}.lf-chat-quick-actions span{font-size:9px}.lf-unified-page .lf-teaching-entry-grid{grid-template-columns:1fr}.lf-unified-page .lf-teaching-notes{display:none}.lf-unified-shell .lf-recording-bar{left:186px}}
+.lf-sidechat-main-panel[hidden] { display: none !important; }
+.lf-sidechat-records { display: flex; flex-direction: column; min-height: 0; flex: 1; gap: 8px; }
+.lf-sidechat-group-heading { margin: 0 0 2px; padding-inline: 10px; color: var(--lf-secondary); font-size: 13px; font-weight: 650; }
+.lf-sidechat-main-row { display: grid; grid-template-columns: minmax(0,1fr) 36px; gap: 3px; min-width: 0; }
+.lf-sidechat-main-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lf-sidechat-name-button { min-width: 36px; border: 0; padding-inline: 0; }
+.lf-unified-shell[data-workspace-nav=closed] > .settings-layout { grid-template-columns:minmax(0,1fr); }
+.lf-unified-shell .settings-nav[hidden] { display:none; }
+.lf-unified-shell[data-workspace-nav=closed] .lf-recording-bar { left:16px !important; }
+.lf-workspace-nav-toggle,.lf-workspace-home {
+  -webkit-app-region:no-drag; appearance:none; border:1px solid transparent; border-radius:7px;
+  background:transparent; color:var(--lf-accent,#286044); cursor:pointer; flex:none; font:inherit;
+}
+.lf-workspace-nav-toggle { display:grid; place-items:center; width:34px; height:34px; padding:0; }
+.lf-workspace-home { min-height:34px; padding:0 5px; white-space:nowrap; }
+.lf-workspace-nav-toggle:hover,.lf-workspace-home:hover { border-color:#d5e4db; background:#edf5ef; }
+.lf-workspace-nav-toggle:focus-visible,.lf-workspace-home:focus-visible { outline:2px solid #417c59; outline-offset:1px; }
+.lf-chat-conversation-heading strong { overflow: hidden; text-overflow: ellipsis; max-width: min(230px, 30vw); }

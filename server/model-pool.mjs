@@ -23,7 +23,7 @@ export function poolStatus(config = {}) {
 export function poolCandidates(config, vision = false) {
   const { providerIds } = poolConfiguration(config), values = health(config), now = Date.now();
   return (config.providers || []).filter(row => providerIds.includes(row.id)
-    && (!vision || row.supportsVision !== false) && !(values.get(row.id)?.cooldownUntil > now))
+    && (!row.requiresApiKey || row.apiKey) && (!vision || row.supportsVision !== false) && !(values.get(row.id)?.cooldownUntil > now))
     .sort((a, b) => Number(b.id === config.selectedProviderId) - Number(a.id === config.selectedProviderId)
       || Number(Boolean(values.get(a.id)?.lastErrorCode)) - Number(Boolean(values.get(b.id)?.lastErrorCode))
       || (values.get(a.id)?.lastLatencyMs ?? Infinity) - (values.get(b.id)?.lastLatencyMs ?? Infinity)

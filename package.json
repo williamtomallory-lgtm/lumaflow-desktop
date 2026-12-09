@@ -1,6 +1,6 @@
 {
   "name": "lumaflow-desktop",
-  "version": "1.5.0",
+  "version": "1.65.0",
   "private": true,
   "type": "module",
   "description": "LumaFlow single-window desktop workspace and local cloud-model service",
@@ -19,6 +19,12 @@
   "devDependencies": {
     "@babel/parser": "^8.0.4",
     "@electron/asar": "4.2.0",
+    "esbuild": "0.28.2",
+    "lowlight": "3.3.0",
+    "markdown-it": "15.0.3",
     "playwright-core": "1.58.2"
+  },
+  "dependencies": {
+    "quickjs-emscripten": "0.32.0"
   }
 }

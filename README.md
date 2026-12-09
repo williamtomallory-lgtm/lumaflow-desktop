@@ -1,4 +1,4 @@
-# LumaFlow V1.5
+# LumaFlow V1.65
 
 ## 项目入口
 
@@ -60,6 +60,14 @@ $env:YIJIAN_ORIGINAL_DIR = 'D:\Apps\yijian-electron'
 python scripts/extract-native.py
 npm run build:local
 npm test
+```
+
+Chat 自动使用电脑时区，也能按提问查询天气、汇率，计算日期和单位，或处理文本。发送“运行这段 Python”或“执行下面的 JavaScript”并附代码块，即可在本机 WebAssembly 虚拟环境查看真实输出。每次运行相互独立，环境不接入网络或用户文件。源码环境使用 `npm ci` 安装 JavaScript 运行依赖，可运行 `scripts/install-chat-sandbox.ps1` 准备 Python 环境。
+
+Chat 的文档工具使用随桌面版安装的 Python 组件。源码构建可用与桌面 Python 版本一致的解释器安装组件：
+
+```powershell
+python -m pip install --target runtime/chat-document-deps -r server/chat-document-requirements.txt
 ```
 
 构建结果在 `app/`。原安装目录默认取当前用户的 `%LOCALAPPDATA%\Programs\yijian-electron`。原生桥接从本机原程序读取到忽略的 `verification/native-bridge-source/`，不会提交到仓库。

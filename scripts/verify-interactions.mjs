@@ -14,7 +14,10 @@ const pass = name => { report.checks.push(name); console.log('PASS: ' + name); }
 try {
   app = await _electron.launch({ executablePath: path.join(root, 'app/LumaFlow.exe'), env, timeout: 30000 });
   page = await app.firstWindow(); page.setDefaultTimeout(15000); page.on('pageerror', error => errors.push(error.message));
-  const nav = page.locator('.settings-nav'), go = label => nav.getByRole('button', { name: label, exact: true }).click();
+  const nav = page.locator('.settings-nav'), go = async label => {
+    if (!await nav.isVisible()) await page.getByRole('button',{name:'展开工作空间侧栏',exact:true}).click();
+    await nav.getByRole('button', { name: label, exact: true }).click();
+  };
   await nav.getByRole('button', { name: '消息与回复', exact: true }).waitFor();
   assert.equal((await page.evaluate(() => window.lumaflow.getState())).isRunning, false);
   originalPreference = await page.evaluate(() => localStorage.getItem('lumaflow.motion'));

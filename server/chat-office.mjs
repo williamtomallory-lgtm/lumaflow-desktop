@@ -2,13 +2,13 @@ import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { documentFormats, textFormats } from './chat-intent.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const office = fileURLToPath(new URL('./chat-office.py', import.meta.url));
 const imageTool = fileURLToPath(new URL('./chat-image-ocr.ps1', import.meta.url));
 const fail = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
-const extensions = new Map([['python','py'],['javascript','js'],['typescript','ts'],['json','json'],['html','html'],['css','css'],
-  ['markdown','md'],['text','txt']]);
+const extensions = new Map([['python','py'],['javascript','js'],['typescript','ts'],['markdown','md'],['text','txt']]);
 
 function invoke(binary, args, { input, signal, timeout = 35000 } = {}) {
   return new Promise((resolve, reject) => {
@@ -61,6 +61,18 @@ function filename(title, extension) {
   return safe + '.' + extension;
 }
 
+export async function editChatOffice(file, replacement) {
+  return {
+    name: filename(file.name.replace(/\.[^.]+$/u, '') + '-修订', file.extension),
+    ...await python('edit-document', { ...replacement, format: file.extension }, file.disk),
+  };
+}
+
+export async function createSalesOrderFiles(order) {
+  const result = await python('sales-order', order);
+  return result.map(({ format, base64 }) => ({ format, base64, name: filename('销售订单-' + order.header.number, format) }));
+}
+
 export async function handleChatTools({ pathname, method, body, resolveSpreadsheet }) {
   if (method !== 'POST') throw fail('不支持此操作。', 405);
   const route = pathname.split('/').at(-1);
@@ -75,9 +87,15 @@ export async function handleChatTools({ pathname, method, body, resolveSpreadshe
       const title = String(body.title || 'LumaFlow 文档').slice(0, 90);
       return { name: filename(title, 'docx'), ...await python('word', { title, text: value }) };
     }
-    const ext = extensions.get(body.format);
-    if (!ext) throw fail('不支持此输出格式。');
-    return { name: filename(body.title, ext), base64: Buffer.from(value, 'utf8').toString('base64') };
+    const ext = extensions.get(body.format) || body.format;
+    if (!documentFormats.has(ext)) throw fail('不支持此输出格式。');
+    if (ext === 'json') {
+      try { JSON.parse(value); }
+      catch { throw fail('生成的 JSON 格式无效，请重试。', 422); }
+    }
+    const result = textFormats.has(ext) ? { base64: Buffer.from(value, 'utf8').toString('base64') } :
+      await python('create-document', { format: ext, title: String(body.title || 'LumaFlow').slice(0, 90), text: value });
+    return { name: filename(body.title, ext), ...result };
   }
   if (route === 'check') {
     const text = content(body, 64000);
