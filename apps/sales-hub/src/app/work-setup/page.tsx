@@ -32,6 +32,6 @@ export default function WorkSetup() {
       </section>
     </div>
     <p className={styles.note}><ShieldCheck size={18} /> 连接器只在你自己的电脑上运行；关闭启动窗口后，网站就无法继续向这台电脑发送任务。</p>
-    <details className={styles.advanced}><summary>安装遇到问题？</summary><p>Windows 智能应用控制可能拦截未签名的下载启动器。使用上面的手动命令即可启动本机 Node.js；无需关闭系统防护。连接器会自动查找 CowAgent。若未检测到，请先打开 CowAgent，再重新运行命令。配对码一次性有效 10 分钟；过期后关闭启动窗口，重新运行命令取得新码。</p><p>高级用户可查看 <a href="https://github.com/williamtomallory-lgtm/lumaflow-cowagent" target="_blank" rel="noreferrer">CowAgent 项目说明</a>，并按需设置本机 CowAgent 地址。</p></details>
+    <details className={styles.advanced}><summary>安装遇到问题？</summary><p>Windows 智能应用控制可能拦截未签名的下载启动器。使用上面的手动命令即可启动本机 Node.js；无需关闭系统防护。连接器会自动查找 CowAgent。若未检测到，请先打开 CowAgent，再重新运行命令。配对码一次性有效 10 分钟；过期后关闭启动窗口，重新运行命令取得新码。</p><p>高级用户可查看 <a href="https://github.com/williamtomallory-lgtm/lumaflow-desktop/blob/main/apps/sales-hub/vendor/lumaflow-core/backend/docs/zh/README.md" target="_blank" rel="noreferrer">CowAgent 项目说明</a>，并按需设置本机 CowAgent 地址。</p></details>
   </main>;
 }
